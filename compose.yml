@@ -1,0 +1,95 @@
+# Infrastructure du POC : broker MQTT, base de données et migrations.
+#
+# Les bassins (un simulateur et un contrôleur edge chacun) sont décrits dans config/tanks.yaml.
+# `scripts/gen_compose.py` en tire `compose.tanks.yml`, à combiner avec ce fichier :
+#
+#   cp .env.example .env
+#   python scripts/gen_compose.py
+#   docker compose -f compose.yml -f compose.tanks.yml up -d --build
+#
+# Seul `docker compose up` démarre l'infrastructure sans les bassins.
+
+name: orca
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: orca-mosquitto
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MQTT_PORT:-1883}:1883"
+    volumes:
+      - ./config/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto_data:/mosquitto/data
+    networks:
+      - orca_net
+    healthcheck:
+      # Une connexion MQTT qui aboutit suffit : le topic n'a aucun abonné.
+      test: ["CMD-SHELL", "mosquitto_pub -h 127.0.0.1 -t orca/healthcheck -m ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 3s
+
+  timescaledb:
+    image: timescale/timescaledb:latest-pg16
+    container_name: orca-timescaledb
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-orca}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?définir POSTGRES_PASSWORD (cp .env.example .env)}
+      POSTGRES_DB: ${POSTGRES_DB:-orca}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - timescale_data:/var/lib/postgresql/data
+    networks:
+      - orca_net
+    healthcheck:
+      # `-h 127.0.0.1` : pendant l'initialisation, le serveur temporaire n'écoute que sur sa
+      # socket Unix. Sans l'hôte, la base serait déclarée prête avant d'accepter le réseau.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+  # Service ponctuel : applique les migrations de fog/migrations/ puis s'arrête.
+  # Les services qui lisent ou écrivent en base dépendent de lui avec
+  # `condition: service_completed_successfully`.
+  db-migrate:
+    image: timescale/timescaledb:latest-pg16
+    container_name: orca-db-migrate
+    restart: "no"
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    environment:
+      PGHOST: timescaledb
+      PGUSER: ${POSTGRES_USER:-orca}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?définir POSTGRES_PASSWORD (cp .env.example .env)}
+      PGDATABASE: ${POSTGRES_DB:-orca}
+    entrypoint: ["sh", "/migrate.sh"]
+    volumes:
+      - ./scripts/migrate.sh:/migrate.sh:ro
+      - ./fog/migrations:/migrations:ro
+    networks:
+      - orca_net
+
+networks:
+  # Réseau de site : broker, base, serveur de parc, interface, et contrôleurs de bassin.
+  # Nom fixe : l'API d'incidents coupe un bassin par `docker network disconnect orca_net …` (INC-07).
+  orca_net:
+    name: orca_net
+  # Bus de terrain : simulateurs de bassin et contrôleurs, sans accès depuis l'hôte ni vers
+  # l'extérieur (segmentation du rapport d'architecture, §7.7). Un contrôleur coupé de orca_net
+  # garde son capteur, donc sa régulation.
+  # Simplification du POC : un seul réseau pour tous les bassins, là où le rapport prévoit un
+  # segment par bassin (docs/adr/reseaux-site-et-bus-de-terrain.md).
+  field_net:
+    name: field_net
+    internal: true
+
+volumes:
+  mosquitto_data:
+  timescale_data:

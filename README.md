@@ -23,11 +23,29 @@ web sont développés.
 
 Les composants communiquent par MQTT (broker Mosquitto).
 
+## Démarrage
+
+Prérequis : Docker avec Compose, Python 3.11+ et PyYAML (`pip install pyyaml`, ou `uv run`).
+
+```sh
+cp .env.example .env                  # une fois
+docker compose up -d                  # broker, base, migrations
+python scripts/gen_compose.py         # génère compose.tanks.yml depuis config/tanks.yaml
+docker compose -f compose.yml -f compose.tanks.yml up -d --build   # + un simulateur et un contrôleur par bassin
+mosquitto_sub -h localhost -t 'orca/#' -v
+```
+
+Les bassins se déclarent dans [`config/tanks.yaml`](config/tanks.yaml), les seuils dans
+[`config/profiles.yaml`](config/profiles.yaml). Après une modification de `tanks.yaml`, relancer
+`gen_compose.py` puis la commande `up`. Pour repartir d'une base vide : `docker compose down -v`.
+
 ## Documentation
 
 - [Périmètre du POC](docs/PERIMETRE-POC.md) : capteurs, fonctions par composant, jumeau numérique, jeux de données, incidents
 - [Rapport d'architecture](docs/ORCA-rapport-archi-BALADIER-BARBAUD.pdf)
 - [Rapport Data Ingestion Pipeline](docs/ORCA-rapport-data-BALADIER-BARBAUD.pdf)
+- [Contrats d'interface](docs/contracts/) : topics MQTT, Rapport de bassin, carte Modbus, API d'incidents
+- [Décisions d'architecture](docs/adr/) (ADR)
 
 ## Planning
 

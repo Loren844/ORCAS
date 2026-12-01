@@ -1,0 +1,89 @@
+# Profils de bassin : valeurs par défaut des seuils (rapport Data Ingestion Pipeline, §2.3).
+# Le biologiste les ajuste ensuite par bassin, à l'intérieur des bornes du profil.
+#
+# Format d'une grandeur (clés de docs/contracts/README.md) :
+#   target       valeur cible
+#   target_max   plafond cible, quand la cible est « inférieure à » (NH3, salinité en eau douce)
+#   alert        {low, high} : seuils d'alerte ; null = pas de borne de ce côté
+#   critical     {low, high} : seuils critiques ; null = pas de borne de ce côté
+#
+# Seules les grandeurs simulées par le POC figurent ici (docs/PERIMETRE-POC.md) : les azotés
+# NO₂⁻/NO₃⁻, la turbidité, l'ORP, la conductivité et la luminosité sont exclus.
+# Les seuils critiques sont fixes : seuls les seuils d'alerte varient avec le contexte (nuit,
+# repas…), ce qui est de la logique du contrôleur et non de cette configuration.
+
+profiles:
+  A:
+    label: Récifal tropical
+    quantities:
+      temperature_c:
+        target: 26.0
+        alert: {low: 24.5, high: 27.5}
+        critical: {low: 24.0, high: 29.0}
+      ph:
+        target: 8.2
+        alert: {low: 7.9, high: 8.5}
+        critical: {low: 7.7, high: 8.7}
+      o2_mg_l:
+        target: 6.8
+        alert: {low: 5.5, high: null}
+        critical: {low: 4.5, high: null}
+      salinity_ppt:
+        target: 35.0
+        alert: {low: 33.0, high: 37.0}
+        critical: {low: 32.0, high: 38.0}
+      nh3_mg_l:
+        target_max: 0.01
+        alert: {low: null, high: 0.02}
+        critical: {low: null, high: 0.05}
+
+  B:
+    label: Eau douce tropicale
+    quantities:
+      temperature_c:
+        target: 26.0
+        alert: {low: 23.0, high: 29.0}
+        critical: {low: 21.0, high: 31.0}
+      ph:
+        target: 6.5
+        alert: {low: 5.5, high: 7.5}
+        critical: {low: 5.0, high: 8.0}
+      o2_mg_l:
+        target: 7.0
+        alert: {low: 5.0, high: null}
+        critical: {low: 3.5, high: null}
+      # Eau douce : la salinité n'est pas régulée, seul un plafond cible est défini.
+      salinity_ppt:
+        target_max: 0.5
+        alert: null
+        critical: null
+      nh3_mg_l:
+        target_max: 0.02
+        alert: {low: null, high: 0.05}
+        critical: {low: null, high: 0.10}
+
+  C:
+    label: Tempéré méditerranéen
+    quantities:
+      temperature_c:
+        target: 16.0
+        alert: {low: 12.5, high: 19.5}
+        critical: {low: 11.0, high: 21.0}
+      ph:
+        target: 8.1
+        alert: {low: 7.8, high: 8.4}
+        critical: {low: 7.6, high: 8.6}
+      # Cible d'O₂ plus élevée : une eau froide dissout davantage d'oxygène.
+      o2_mg_l:
+        target: 8.5
+        alert: {low: 6.5, high: null}
+        critical: {low: 5.0, high: null}
+      salinity_ppt:
+        target: 37.5
+        alert: {low: 36.0, high: 39.0}
+        critical: {low: 35.0, high: 40.0}
+      # Azotés identiques au profil A (rapport §2.3).
+      nh3_mg_l:
+        target_max: 0.01
+        alert: {low: null, high: 0.02}
+        critical: {low: null, high: 0.05}
