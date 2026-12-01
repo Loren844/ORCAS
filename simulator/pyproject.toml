@@ -16,6 +16,7 @@ dependencies = [
   "orca-model",
   # 3.12+ déprécie ModbusDeviceContext au profit de SimDevice (API v4 encore instable).
   "pymodbus>=3.11,<3.12",
+  "pyyaml>=6",
 ]
 
 [project.optional-dependencies]
