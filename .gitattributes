@@ -1,0 +1,10 @@
+# Fins de ligne LF dans le dépôt et dans la copie de travail, quel que soit le système.
+# Sous Windows, `core.autocrlf=true` convertirait sinon les scripts en CRLF : un script shell monté
+# dans un conteneur Linux (scripts/migrate.sh) échoue alors avec « illegal option - ».
+* text=auto eol=lf
+
+*.sh text eol=lf
+
+# Fichiers binaires : jamais convertis.
+*.pdf binary
+*.png binary
