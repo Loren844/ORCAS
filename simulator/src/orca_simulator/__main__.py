@@ -11,7 +11,7 @@ import contextlib
 import logging
 import os
 
-from orca_model.thermal import ThermalModel, ThermalParams
+from orca_model.tank import PROFILES, TankParams, initial_state
 
 from .modbus_map import BASE_PORT
 from .server import TankRegisters, create_server
@@ -59,12 +59,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 async def serve(args: argparse.Namespace) -> None:
-    params = ThermalParams(
-        volume_l=args.volume, tau_s=args.tau * 3600.0, heater_power_w=args.heater_power
+    params = TankParams(volume_l=args.volume, tau_h=args.tau, heater_power_w=args.heater_power)
+    state = initial_state(
+        PROFILES["A"], params, room_c=args.room_temp, temperature_c=args.initial_temp
     )
-    model = ThermalModel(params, temperature_c=args.initial_temp, room_c=args.room_temp)
     registers = TankRegisters()
-    simulation = TankSimulation(model, registers, step_s=args.step, time_factor=args.time_factor)
+    simulation = TankSimulation(
+        params, state, registers, step_s=args.step, time_factor=args.time_factor
+    )
     server = create_server(registers, args.host, args.port)
     log.info(
         "Modbus TCP sur %s:%d, pas %.2f s, facteur ×%g",

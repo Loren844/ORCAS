@@ -2,20 +2,20 @@ import asyncio
 import socket
 
 import pytest
-from orca_model.thermal import ThermalModel, ThermalParams
+from orca_model.tank import PROFILES, TankParams, initial_state
 from pymodbus.client import AsyncModbusTcpClient
 
 from orca_simulator.modbus_map import UNIT_ID, Coil, InputRegister, decode_temperature_s01
 from orca_simulator.server import TankRegisters, create_server
 from orca_simulator.simulation import TankSimulation
 
-PARAMS = ThermalParams()
+PARAMS = TankParams(volume_l=1000.0, heater_power_w=1000.0)
 
 
 def make_simulation(temperature_c=22.0, room_c=22.0, step_s=1.0, time_factor=60.0):
-    model = ThermalModel(PARAMS, temperature_c=temperature_c, room_c=room_c)
+    state = initial_state(PROFILES["A"], PARAMS, room_c=room_c, temperature_c=temperature_c)
     registers = TankRegisters()
-    return TankSimulation(model, registers, step_s=step_s, time_factor=time_factor)
+    return TankSimulation(PARAMS, state, registers, step_s=step_s, time_factor=time_factor)
 
 
 def s01(simulation: TankSimulation) -> float:
@@ -46,7 +46,7 @@ def test_le_coil_a01_pilote_le_modele():
     simulation.registers.set_coil(Coil.A01_HEATER, True)
     for _ in range(60):
         simulation.tick()
-    assert simulation.model.heater_on is True
+    assert simulation.actuators.heater is True
     assert s01(simulation) > 22.0
 
 
