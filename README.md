@@ -1,5 +1,7 @@
 # ORCAS (Organisation, Régulation et Contrôle des Aquariums Simulés) : POC
 
+[![CI](https://github.com/Loren844/ORCAS/actions/workflows/ci.yml/badge.svg)](https://github.com/Loren844/ORCAS/actions/workflows/ci.yml)
+
 Projet de SI5 Polytech Nice Sophia, spécialité IoT & CPS.
 Lorenzo Baladier, Marius Barbaud.
 
@@ -48,5 +50,6 @@ deux pistes :
 
 ## Conventions
 
+Branches, commits, pull requests et revue croisée : voir [CONTRIBUTING.md](CONTRIBUTING.md).
 Messages de commit au format [Conventional Commits](https://www.conventionalcommits.org/fr/),
 avec le numéro de l'issue. Exemple : `feat(edge): filtre médian (#7)`.
