@@ -1,0 +1,135 @@
+# Vérifie chaque composant présent dans le dépôt, à chaque push et à chaque pull request.
+# Un composant pas encore créé (pas de pyproject.toml, Cargo.toml ou package.json) est ignoré :
+# son job est sauté, ce qui ne bloque pas une pull request.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  detect:
+    name: Composants présents
+    runs-on: ubuntu-latest
+    outputs:
+      python: ${{ steps.find.outputs.python }}
+      has_python: ${{ steps.find.outputs.has_python }}
+      edge: ${{ steps.find.outputs.edge }}
+      web: ${{ steps.find.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: find
+        run: |
+          python=()
+          for pkg in model simulator fog twin; do
+            if [ -f "$pkg/pyproject.toml" ]; then python+=("\"$pkg\""); fi
+          done
+          list=$(IFS=,; echo "[${python[*]}]")
+          echo "python=$list" >> "$GITHUB_OUTPUT"
+          echo "has_python=$([ ${#python[@]} -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "edge=$([ -f edge/Cargo.toml ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "web=$([ -f web/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "Python : $list"
+
+  python:
+    name: Python (${{ matrix.package }})
+    needs: detect
+    if: needs.detect.outputs.has_python == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.detect.outputs.python) }}
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: "*/pyproject.toml"
+      - name: Mosquitto (tests MQTT du simulateur)
+        if: matrix.package == 'simulator'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mosquitto
+      - name: Installation
+        run: |
+          python -m pip install --upgrade pip
+          # La bibliothèque model/ est une dépendance locale du simulateur et du jumeau.
+          if [ "${{ matrix.package }}" != model ] && [ -f ../model/pyproject.toml ]; then
+            pip install -e ../model
+          fi
+          pip install -e ".[dev]"
+      - name: ruff check
+        run: ruff check .
+      - name: ruff format
+        run: ruff format --check .
+      - name: pytest
+        run: pytest
+
+  edge:
+    name: Rust (edge)
+    needs: detect
+    if: needs.detect.outputs.edge == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: edge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: edge
+      - name: cargo fmt
+        run: cargo fmt --check
+      - name: cargo clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: cargo test
+        run: cargo test --locked
+
+  web:
+    name: Interface web
+    needs: detect
+    if: needs.detect.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Build
+        run: npm run build
+
+  # Point unique à exiger dans la protection de main : vert seulement si aucun job n'a échoué
+  # (un job sauté parce que son composant n'existe pas encore compte comme réussi).
+  ci:
+    name: CI
+    needs: [detect, python, edge, web]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Résultat
+        run: |
+          echo "detect=${{ needs.detect.result }} python=${{ needs.python.result }} edge=${{ needs.edge.result }} web=${{ needs.web.result }}"
+          for result in ${{ needs.detect.result }} ${{ needs.python.result }} ${{ needs.edge.result }} ${{ needs.web.result }}; do
+            if [ "$result" = failure ] || [ "$result" = cancelled ]; then exit 1; fi
+          done
