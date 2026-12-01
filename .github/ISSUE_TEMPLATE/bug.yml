@@ -1,0 +1,30 @@
+name: Bug
+description: Un comportement inattendu d'un composant.
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: composant
+    attributes:
+      label: Composant
+      options: [simulator, model, edge, fog, twin, web, infra]
+    validations:
+      required: true
+  - type: textarea
+    id: constat
+    attributes:
+      label: Constat
+      description: Ce qui se passe, avec les journaux utiles.
+    validations:
+      required: true
+  - type: textarea
+    id: attendu
+    attributes:
+      label: Comportement attendu
+    validations:
+      required: true
+  - type: textarea
+    id: reproduire
+    attributes:
+      label: Reproduire
+      description: Commandes, configuration, scénario d'incident.
+      render: bash

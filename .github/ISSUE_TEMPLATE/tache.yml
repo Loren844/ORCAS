@@ -1,0 +1,37 @@
+name: Tâche
+description: Un travail planifié, rattaché à une séance.
+body:
+  - type: textarea
+    id: objectif
+    attributes:
+      label: Objectif
+      description: Ce que la tâche apporte au POC, en une ou deux phrases.
+    validations:
+      required: true
+  - type: textarea
+    id: taches
+    attributes:
+      label: Tâches
+      value: |
+        - [ ] 
+    validations:
+      required: true
+  - type: textarea
+    id: acceptation
+    attributes:
+      label: Critères d'acceptation
+      description: Vérifiables, par un test ou une manipulation.
+      value: |
+        - [ ] 
+    validations:
+      required: true
+  - type: input
+    id: depend
+    attributes:
+      label: Dépend de
+      placeholder: "#1, #2"
+  - type: textarea
+    id: references
+    attributes:
+      label: Références
+      description: Périmètre, rapports, contrats d'interface.
