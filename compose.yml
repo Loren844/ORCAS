@@ -1,6 +1,7 @@
 # Infrastructure du POC : broker MQTT, base de données et migrations.
 #
-# Les bassins (un simulateur et un contrôleur edge chacun) sont décrits dans config/tanks.yaml.
+# Les bassins sont décrits dans config/tanks.yaml : un simulateur commun, qui ouvre un serveur
+# Modbus par bassin, et un contrôleur edge par bassin.
 # `scripts/gen_compose.py` en tire `compose.tanks.yml`, à combiner avec ce fichier :
 #
 #   cp .env.example .env
@@ -81,7 +82,7 @@ networks:
   # Nom fixe : l'API d'incidents coupe un bassin par `docker network disconnect orca_net …` (INC-07).
   orca_net:
     name: orca_net
-  # Bus de terrain : simulateurs de bassin et contrôleurs, sans accès depuis l'hôte ni vers
+  # Bus de terrain : simulateur (un alias sim-<id> par bassin) et contrôleurs, sans accès depuis l'hôte ni vers
   # l'extérieur (segmentation du rapport d'architecture, §7.7). Un contrôleur coupé de orca_net
   # garde son capteur, donc sa régulation.
   # Simplification du POC : un seul réseau pour tous les bassins, là où le rapport prévoit un

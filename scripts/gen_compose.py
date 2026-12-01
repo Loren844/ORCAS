@@ -5,9 +5,10 @@
 # ///
 """Génère `compose.tanks.yml` à partir de `config/tanks.yaml`.
 
-Pour chaque bassin, le fichier généré déclare :
-  - `sim-<id>`  : un simulateur (serveur Modbus TCP), sur `field_net` ;
-  - `edge-<id>` : un contrôleur de bassin, sur `orca_net` et `field_net`.
+Le fichier généré déclare :
+  - `simulator` : un seul simulateur pour tous les bassins, un serveur Modbus TCP par bassin,
+    joignable sur `field_net` sous l'alias `sim-<id>` ;
+  - `edge-<id>` : un contrôleur par bassin, sur `orca_net` et `field_net`.
 
 Le fichier ne se lance pas seul : il réutilise les réseaux et le broker de `compose.yml`.
 
@@ -36,7 +37,6 @@ MQTT_PORT = 1883
 """Port du broker sur `orca_net` (le port publié sur l'hôte n'intervient pas ici)."""
 
 ID_PATTERN = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
-PARAM_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
 
 HEADER = """\
 # Fichier généré par scripts/gen_compose.py à partir de config/tanks.yaml : ne pas modifier.
@@ -72,30 +72,15 @@ def check_id(kind: str, value: Any) -> str:
     return value
 
 
-def simulator_params(common: Any, own: Any, tank_id: str) -> dict[str, Any]:
-    """Paramètres du simulateur d'un bassin : valeurs communes, surchargées par celles du bassin."""
-    merged: dict[str, Any] = {}
-    for source, where in ((common, "simulator"), (own, f"tanks[{tank_id}].simulator")):
-        if source is None:
-            continue
-        if not isinstance(source, dict):
-            raise ConfigError(f"{where} : un objet est attendu")
-        merged.update(source)
-    for key, value in merged.items():
-        if not isinstance(key, str) or not PARAM_PATTERN.fullmatch(key):
-            raise ConfigError(f"bassin {tank_id} : paramètre de simulateur « {key} » invalide")
-        if isinstance(value, (dict, list)):
-            raise ConfigError(f"bassin {tank_id} : le paramètre {key} doit être un scalaire")
-    return merged
-
-
 def build_services(tanks_cfg: dict[str, Any], profile_ids: set[str]) -> dict[str, Any]:
     site = check_id("site", tanks_cfg.get("site"))
     tanks = tanks_cfg.get("tanks")
     if not isinstance(tanks, list) or not tanks:
         raise ConfigError("tanks : une liste non vide de bassins est attendue")
 
-    services: dict[str, Any] = {}
+    edges: dict[str, Any] = {}
+    aliases: list[str] = []
+    ports: list[int] = []
     seen: set[str] = set()
     for index, tank in enumerate(tanks):
         if not isinstance(tank, dict):
@@ -112,37 +97,9 @@ def build_services(tanks_cfg: dict[str, Any], profile_ids: set[str]) -> dict[str
             )
 
         port = BASE_PORT + index
-        params = simulator_params(tanks_cfg.get("simulator"), tank.get("simulator"), tank_id)
-
-        sim_env: dict[str, str] = {
-            "ORCA_SIM_HOST": "0.0.0.0",
-            "ORCA_SIM_PORT": str(port),
-            "ORCA_SIM_TIME_FACTOR": "${ORCA_SIM_TIME_FACTOR:-1}",
-            "ORCA_SIM_LOG_LEVEL": "${ORCA_SIM_LOG_LEVEL:-INFO}",
-        }
-        sim_env.update({f"ORCA_SIM_{key.upper()}": str(value) for key, value in params.items()})
-
-        services[f"sim-{tank_id}"] = {
-            "build": {"context": "./simulator"},
-            "image": "orca/simulator:dev",
-            "container_name": f"orca-sim-{tank_id}",
-            "restart": "unless-stopped",
-            "environment": sim_env,
-            "networks": ["field_net"],
-            "healthcheck": {
-                "test": [
-                    "CMD",
-                    "python",
-                    "-c",
-                    f"import socket; socket.create_connection(('127.0.0.1', {port}), 2).close()",
-                ],
-                "interval": "5s",
-                "timeout": "3s",
-                "retries": 5,
-                "start_period": "5s",
-            },
-        }
-        services[f"edge-{tank_id}"] = {
+        ports.append(port)
+        aliases.append(f"sim-{tank_id}")
+        edges[f"edge-{tank_id}"] = {
             "build": {"context": "./edge"},
             "image": "orca/edge:dev",
             "container_name": f"orca-edge-{tank_id}",
@@ -150,6 +107,7 @@ def build_services(tanks_cfg: dict[str, Any], profile_ids: set[str]) -> dict[str
             "environment": {
                 "ORCA_EDGE_SITE": site,
                 "ORCA_EDGE_TANK": tank_id,
+                # Alias du simulateur sur field_net : chaque contrôleur vise « son » équipement.
                 "ORCA_EDGE_MODBUS_HOST": f"sim-{tank_id}",
                 "ORCA_EDGE_MODBUS_PORT": str(port),
                 "ORCA_EDGE_MQTT_HOST": "mosquitto",
@@ -159,13 +117,54 @@ def build_services(tanks_cfg: dict[str, Any], profile_ids: set[str]) -> dict[str
             },
             "depends_on": {
                 "mosquitto": {"condition": "service_healthy"},
-                f"sim-{tank_id}": {"condition": "service_healthy"},
+                "simulator": {"condition": "service_healthy"},
             },
             # orca_net : liaison avec le fog (coupée par l'API d'incidents, INC-07).
             # field_net : bus de terrain, jamais coupé.
             "networks": ["orca_net", "field_net"],
         }
-    return services
+
+    # Sain quand les serveurs Modbus de tous les bassins acceptent une connexion.
+    probe = f"import socket; [socket.create_connection(('127.0.0.1', p), 2).close() for p in {ports}]"
+    # Un seul simulateur pour tous les bassins : une horloge, un local commun (INC-08), une API
+    # d'incidents. Il lit config/tanks.yaml lui-même et ouvre un serveur Modbus par bassin.
+    simulator = {
+        "build": {"context": ".", "dockerfile": "simulator/Dockerfile"},
+        "image": "orca/simulator:dev",
+        "container_name": "orca-simulator",
+        "restart": "unless-stopped",
+        "environment": {
+            "ORCA_SIM_TANKS_FILE": "/config/tanks.yaml",
+            "ORCA_SIM_HOST": "0.0.0.0",
+            "ORCA_SIM_BASE_PORT": str(BASE_PORT),
+            "ORCA_SIM_TIME_FACTOR": "${ORCA_SIM_TIME_FACTOR:-1}",
+            "ORCA_SIM_SEED": "${ORCA_SIM_SEED:-orca}",
+            "ORCA_SIM_MQTT_HOST": "mosquitto",
+            "ORCA_SIM_MQTT_PORT": str(MQTT_PORT),
+            "ORCA_SIM_LOG_LEVEL": "${ORCA_SIM_LOG_LEVEL:-INFO}",
+        },
+        "volumes": ["./config/tanks.yaml:/config/tanks.yaml:ro"],
+        "depends_on": {"mosquitto": {"condition": "service_healthy"}},
+        "networks": {
+            # field_net : un alias par bassin, comme autant d'équipements Modbus distincts.
+            "field_net": {"aliases": aliases},
+            # orca_net : publication de l'horloge simulée, puis API d'incidents.
+            "orca_net": {},
+        },
+        "healthcheck": {
+            "test": [
+                "CMD",
+                "python",
+                "-c",
+                probe,
+            ],
+            "interval": "5s",
+            "timeout": "5s",
+            "retries": 5,
+            "start_period": "5s",
+        },
+    }
+    return {"simulator": simulator, **edges}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -191,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args.output.write_text(HEADER + document, encoding="utf-8")
 
-    print(f"{args.output} : {len(services) // 2} bassins")
+    print(f"{args.output} : {len(services) - 1} bassins, un simulateur")
     for index, tank in enumerate(tanks_cfg["tanks"]):
         print(f"  {tank['id']:<10} profil {tank['profile']}  Modbus :{BASE_PORT + index}")
     return 0

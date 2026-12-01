@@ -31,7 +31,7 @@ Prérequis : Docker avec Compose, Python 3.11+ et PyYAML (`pip install pyyaml`, 
 cp .env.example .env                  # une fois
 docker compose up -d                  # broker, base, migrations
 python scripts/gen_compose.py         # génère compose.tanks.yml depuis config/tanks.yaml
-docker compose -f compose.yml -f compose.tanks.yml up -d --build   # + un simulateur et un contrôleur par bassin
+docker compose -f compose.yml -f compose.tanks.yml up -d --build   # + le simulateur et un contrôleur par bassin
 mosquitto_sub -h localhost -t 'orca/#' -v
 ```
 

@@ -1,6 +1,6 @@
 # Bassins du POC : 6 bassins, 2 par profil (docs/PERIMETRE-POC.md).
-# Un bassin = un contrôleur edge + un serveur Modbus. `scripts/gen_compose.py` lit ce fichier
-# pour générer `compose.tanks.yml`.
+# Un bassin = un contrôleur edge + un serveur Modbus du simulateur. `scripts/gen_compose.py` lit
+# ce fichier pour générer `compose.tanks.yml` ; le simulateur le lit lui-même au démarrage.
 #
 # - Identifiants de site et de bassin : minuscules, chiffres et tirets, sans espace
 #   (docs/contracts/README.md). Ils forment les topics `orca/{site}/{tank}/…`.
@@ -8,9 +8,9 @@
 #   (docs/contracts/modbus-map.md). Ajouter les nouveaux bassins à la fin pour ne pas
 #   changer les ports existants.
 # - `profile` renvoie à config/profiles.yaml.
-# - `simulator` : paramètres du simulateur, transmis en variables ORCA_SIM_<CLÉ EN MAJUSCULES>
-#   (initial_temp_c → ORCA_SIM_INITIAL_TEMP_C). Les valeurs de bassin surchargent les valeurs
-#   communes ci-dessous.
+# - `simulator` : paramètres physiques du bassin simulé (volume_l, room_temp_c, initial_temp_c,
+#   initial_reagent_pct, ou un paramètre du modèle comme tau_h ; voir simulator/README.md).
+#   Les valeurs de bassin surchargent les valeurs communes ci-dessous.
 
 site: parc-nice
 
