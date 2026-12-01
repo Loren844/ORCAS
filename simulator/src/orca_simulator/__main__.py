@@ -11,10 +11,11 @@ import contextlib
 import logging
 import os
 
+from orca_model.thermal import ThermalModel, ThermalParams
+
 from .modbus_map import BASE_PORT
 from .server import TankRegisters, create_server
 from .simulation import TankSimulation
-from .thermal import ThermalModel, ThermalParams
 
 log = logging.getLogger("orca_simulator")
 

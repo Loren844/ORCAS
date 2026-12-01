@@ -2,12 +2,12 @@ import asyncio
 import socket
 
 import pytest
+from orca_model.thermal import ThermalModel, ThermalParams
 from pymodbus.client import AsyncModbusTcpClient
 
 from orca_simulator.modbus_map import UNIT_ID, Coil, InputRegister, decode_temperature_s01
 from orca_simulator.server import TankRegisters, create_server
 from orca_simulator.simulation import TankSimulation
-from orca_simulator.thermal import ThermalModel, ThermalParams
 
 PARAMS = ThermalParams()
 

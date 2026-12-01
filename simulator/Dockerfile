@@ -1,3 +1,5 @@
+# À construire depuis la racine du dépôt : le simulateur dépend de la bibliothèque model/.
+#   docker build -f simulator/Dockerfile -t orca-simulator .
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -7,9 +9,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY pyproject.toml README.md ./
-COPY src ./src
-RUN pip install .
+COPY model ./model
+COPY simulator/pyproject.toml simulator/README.md ./simulator/
+COPY simulator/src ./simulator/src
+RUN pip install ./model ./simulator
 
 RUN useradd --system --uid 1000 orca
 USER orca

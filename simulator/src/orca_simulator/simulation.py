@@ -6,9 +6,10 @@ import asyncio
 import logging
 import time
 
+from orca_model.thermal import ThermalModel
+
 from .modbus_map import Coil, InputRegister, encode_temperature_s01
 from .server import TankRegisters
-from .thermal import ThermalModel
 
 log = logging.getLogger(__name__)
 

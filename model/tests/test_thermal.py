@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from orca_simulator.thermal import ThermalModel, ThermalParams, equilibrium_c, step
+from orca_model.thermal import ThermalModel, ThermalParams, equilibrium_c, step
 
 PARAMS = ThermalParams(volume_l=1000.0, tau_s=12 * 3600.0, heater_power_w=1000.0)
 
