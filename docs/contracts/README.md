@@ -8,6 +8,7 @@ membre de l'équipe.
 | [Topics MQTT](mqtt-topics.md) | edge, fog, simulateur (horloge) | edge, fog, twin |
 | [Rapport de bassin](rapport-de-bassin.schema.json) | edge | fog, twin |
 | [Carte Modbus](modbus-map.md) | simulateur | edge |
+| [API du serveur de parc](fog-api.md) | fog | interface web |
 | [API d'incidents](chaos-api.md) | simulateur | interface web (console d'incidents) |
 
 Conventions communes :
