@@ -98,7 +98,7 @@ horodatages sont en temps simulé, UTC.
 | Réactif | < 20 % → injection bloquée, `DÉGRADÉ` |
 | P9 | Agrégats 5 min (min, max, moyenne, écart-type, nb valides) → Rapport de bassin |
 | Tampon | SQLite ; rejeu par criticité puis date, débit limité, clé idempotente |
-| MQTT | *Last Will* sur `presence`, *retained* sur `status`, `presence`, `config` |
+| MQTT | Un seul *topic* de données (`report`) ; *Last Will* sur `presence`, *retained* sur `presence`, `config` |
 | Commandes (F3) | Identifiant de corrélation, réponse sur `.../ack` (acceptée, écrêtée, refusée + motif), mode auto/manuel |
 
 ## Fog

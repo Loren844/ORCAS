@@ -1,5 +1,6 @@
 //! Configuration du contrôleur, lue dans les variables d'environnement `ORCA_EDGE_*`.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use thiserror::Error;
@@ -24,6 +25,8 @@ pub struct Config {
     /// Seuil de surveillance de l'ammoniaque (mg/L) : au-dessus, S08 est lu toutes les heures.
     /// Provisoire, en attendant la configuration répliquée (#12).
     pub nh3_watch_mg_l: Option<f64>,
+    /// Dossier de la base SQLite locale (compteur des rapports, puis tampon).
+    pub data_dir: PathBuf,
     /// Filtre `tracing` (`info`, `debug`, `orca_edge=debug`…).
     pub log_level: String,
 }
@@ -72,6 +75,8 @@ impl Config {
                 "ORCA_EDGE_NH3_WATCH_MG_L",
                 get("ORCA_EDGE_NH3_WATCH_MG_L"),
             )?,
+            data_dir: get("ORCA_EDGE_DATA_DIR")
+                .map_or_else(|| PathBuf::from("data"), PathBuf::from),
             log_level: get("ORCA_EDGE_LOG_LEVEL").unwrap_or_else(|| "info".into()),
         })
     }
@@ -164,6 +169,7 @@ mod tests {
         assert_eq!(c.mqtt_port, 1883);
         assert_eq!(c.tick, Duration::from_millis(50));
         assert_eq!(c.nh3_watch_mg_l, None);
+        assert_eq!(c.data_dir, PathBuf::from("data"));
         assert_eq!(c.log_level, "info");
     }
 
@@ -176,6 +182,7 @@ mod tests {
             ("ORCA_EDGE_MQTT_HOST", "mosquitto"),
             ("ORCA_EDGE_TICK_S", "0.5"),
             ("ORCA_EDGE_NH3_WATCH_MG_L", "0.02"),
+            ("ORCA_EDGE_DATA_DIR", "/var/lib/orca-edge"),
         ]);
         let c = config(&vars).unwrap();
         assert_eq!(c.modbus_host, "simulator");
@@ -183,6 +190,7 @@ mod tests {
         assert_eq!(c.mqtt_host, "mosquitto");
         assert_eq!(c.tick, Duration::from_millis(500));
         assert_eq!(c.nh3_watch_mg_l, Some(0.02));
+        assert_eq!(c.data_dir, PathBuf::from("/var/lib/orca-edge"));
     }
 
     #[test]
