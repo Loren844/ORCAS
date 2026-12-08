@@ -112,7 +112,8 @@ def build_services(tanks_cfg: dict[str, Any], profile_ids: set[str]) -> dict[str
                 "ORCA_EDGE_MODBUS_PORT": str(port),
                 "ORCA_EDGE_MQTT_HOST": "mosquitto",
                 "ORCA_EDGE_MQTT_PORT": str(MQTT_PORT),
-                "ORCA_EDGE_POLL_PERIOD_S": "${ORCA_EDGE_POLL_PERIOD_S:-60}",
+                "ORCA_EDGE_TICK_S": "${ORCA_EDGE_TICK_S:-0.05}",
+                "ORCA_EDGE_NH3_WATCH_MG_L": "${ORCA_EDGE_NH3_WATCH_MG_L:-}",
                 "ORCA_EDGE_LOG_LEVEL": "${ORCA_EDGE_LOG_LEVEL:-info}",
             },
             "depends_on": {
