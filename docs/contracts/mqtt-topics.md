@@ -7,6 +7,7 @@ en temps simulé, ISO 8601 UTC.
 
 | *Topic* | Sens | QoS | *Retained* | Flux | Contenu |
 |---|---|---|---|---|---|
+| `orca/{site}/{tank}/measurement/{quantity}` | edge → fog | 0 | non | — | **Provisoire (contrôleur v0)** : mesure brute `{"sensor", "value", "unit", "timestamp"}`, `value` à `null` si capteur en défaut |
 | `orca/{site}/{tank}/report` | edge → fog | 0 | non | F1 | Rapport de bassin complet ([schéma](rapport-de-bassin.schema.json)) |
 | `orca/{site}/{tank}/status` | edge → fog | 1 | **oui** | F1 | Bloc état du rapport |
 | `orca/{site}/{tank}/presence` | edge → fog | 1 | **oui** | F8 | `{"online": true}` ; *Last Will* `{"online": false}` |
@@ -24,6 +25,7 @@ Le tampon de l'*edge* rejoue en « au moins une fois » ; le serveur de parc éc
 
 | Message | Clé |
 |---|---|
+| Mesure brute (v0) | `(tank, sensor, timestamp)` |
 | Rapport de bassin | `(tank, window_start)` |
 | Alerte, événement | `(tank, type, timestamp)` |
 | Commande | `id` (identifiant de corrélation) |

@@ -1,0 +1,94 @@
+"""Application FastAPI du serveur de parc."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import datetime
+
+import asyncpg
+from fastapi import FastAPI, Request
+from pydantic import BaseModel
+
+from orca_fog.ingest import run_ingest
+from orca_fog.repository import PgRepository, Repository
+from orca_fog.settings import Settings
+from orca_fog.tanks import load_park
+
+log = logging.getLogger(__name__)
+
+
+class MeasurementOut(BaseModel):
+    value: float | None
+    unit: str
+    sensor: str
+    timestamp: datetime
+
+
+class TankOut(BaseModel):
+    id: str
+    label: str | None
+    profile: str
+    measurements: dict[str, MeasurementOut]
+    """Dernière mesure par grandeur (`temperature`…) ; vide si le bassin n'a rien publié."""
+
+
+def create_app(settings: Settings | None = None, repository: Repository | None = None) -> FastAPI:
+    """Crée l'application.
+
+    Sans `repository`, le démarrage ouvre la base, y charge les bassins et lance l'ingestion
+    MQTT. Les tests passent un `repository` factice : ni base ni broker.
+    """
+    settings = settings or Settings.from_env()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        if repository is not None:
+            app.state.repository = repository
+            yield
+            return
+
+        pool = await asyncpg.create_pool(settings.database_url, min_size=1, max_size=5)
+        repo = PgRepository(pool)
+        park = load_park(settings.tanks_file)
+        await repo.sync_tanks(park)
+        log.info("%d bassins chargés depuis %s", len(park.tanks), settings.tanks_file)
+        app.state.repository = repo
+        ingest = asyncio.create_task(run_ingest(settings, repo), name="ingest")
+        try:
+            yield
+        finally:
+            ingest.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await ingest
+            await pool.close()
+
+    app = FastAPI(title="ORCA : serveur de parc", version="0.1.0", lifespan=lifespan)
+
+    @app.get("/health")
+    async def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/tanks")
+    async def list_tanks(request: Request) -> list[TankOut]:
+        """Bassins du parc avec la dernière mesure de chaque grandeur."""
+        repo: Repository = request.app.state.repository
+        return [
+            TankOut(
+                id=t.id,
+                label=t.label,
+                profile=t.profile,
+                measurements={
+                    q: MeasurementOut(
+                        value=v.value, unit=v.unit, sensor=v.sensor, timestamp=v.timestamp
+                    )
+                    for q, v in t.measurements.items()
+                },
+            )
+            for t in await repo.latest_by_tank()
+        ]
+
+    return app

@@ -1,4 +1,4 @@
-# Infrastructure du POC : broker MQTT, base de données et migrations.
+# Infrastructure du POC : broker MQTT, base de données, migrations et serveur de parc.
 #
 # Les bassins sont décrits dans config/tanks.yaml : un simulateur commun, qui ouvre un serveur
 # Modbus par bassin, et un contrôleur edge par bassin.
@@ -8,7 +8,7 @@
 #   python scripts/gen_compose.py
 #   docker compose -f compose.yml -f compose.tanks.yml up -d --build
 #
-# Seul `docker compose up` démarre l'infrastructure sans les bassins.
+# Seul `docker compose up` démarre l'infrastructure et le fog, sans les bassins.
 
 name: orca
 
@@ -74,6 +74,28 @@ services:
     volumes:
       - ./scripts/migrate.sh:/migrate.sh:ro
       - ./fog/migrations:/migrations:ro
+    networks:
+      - orca_net
+
+  # Serveur de parc : ingestion MQTT, base, API REST (issue #5).
+  fog:
+    build: ./fog
+    container_name: orca-fog
+    restart: unless-stopped
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+      db-migrate:
+        condition: service_completed_successfully
+    environment:
+      ORCA_FOG_MQTT_HOST: mosquitto
+      ORCA_FOG_DATABASE_URL: postgresql://${POSTGRES_USER:-orca}:${POSTGRES_PASSWORD:?définir POSTGRES_PASSWORD (cp .env.example .env)}@timescaledb:5432/${POSTGRES_DB:-orca}
+      ORCA_FOG_TANKS_FILE: /config/tanks.yaml
+      ORCA_FOG_LOG_LEVEL: ${ORCA_FOG_LOG_LEVEL:-info}
+    volumes:
+      - ./config/tanks.yaml:/config/tanks.yaml:ro
+    ports:
+      - "127.0.0.1:${FOG_PORT:-8000}:8000"
     networks:
       - orca_net
 
