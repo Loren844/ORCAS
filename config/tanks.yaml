@@ -1,0 +1,46 @@
+# Bassins du POC : 6 bassins, 2 par profil (docs/PERIMETRE-POC.md).
+# Un bassin = un contrôleur edge + un serveur Modbus du simulateur. `scripts/gen_compose.py` lit
+# ce fichier pour générer `compose.tanks.yml` ; le simulateur le lit lui-même au démarrage.
+#
+# - Identifiants de site et de bassin : minuscules, chiffres et tirets, sans espace
+#   (docs/contracts/README.md). Ils forment les topics `orca/{site}/{tank}/…`.
+# - L'ordre de la liste fixe l'index du bassin, donc son port Modbus : 5020 + index
+#   (docs/contracts/modbus-map.md). Ajouter les nouveaux bassins à la fin pour ne pas
+#   changer les ports existants.
+# - `profile` renvoie à config/profiles.yaml.
+# - `simulator` : paramètres physiques du bassin simulé (volume_l, room_temp_c, initial_temp_c,
+#   initial_reagent_pct, ou un paramètre du modèle comme tau_h ; voir simulator/README.md).
+#   Les valeurs de bassin surchargent les valeurs communes ci-dessous.
+
+site: parc-nice
+
+# Valeurs communes à tous les bassins.
+simulator:
+  volume_l: 2000
+  room_temp_c: 22.0
+
+tanks:
+  - id: a1
+    label: Récif 1
+    profile: A
+    simulator: {initial_temp_c: 26.0}
+  - id: a2
+    label: Récif 2
+    profile: A
+    simulator: {initial_temp_c: 26.0}
+  - id: b1
+    label: Eau douce 1
+    profile: B
+    simulator: {initial_temp_c: 26.0}
+  - id: b2
+    label: Eau douce 2
+    profile: B
+    simulator: {initial_temp_c: 26.0}
+  - id: c1
+    label: Tempéré 1
+    profile: C
+    simulator: {initial_temp_c: 16.0}
+  - id: c2
+    label: Tempéré 2
+    profile: C
+    simulator: {initial_temp_c: 16.0}
