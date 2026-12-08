@@ -1,0 +1,10 @@
+# Contexte de construction des images Python (simulator/Dockerfile) : la racine du dépôt.
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+**/tests/
+.git/
+docs/
+web/
+edge/target/

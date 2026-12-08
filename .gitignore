@@ -30,3 +30,5 @@ web/dist/
 
 # Données locales
 data/
+# Données de test : versionnées.
+!simulator/tests/data/
