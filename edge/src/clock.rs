@@ -13,7 +13,6 @@
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use thiserror::Error;
 
@@ -69,13 +68,6 @@ pub struct Timestamp {
     pub at: f64,
     /// Faux tant qu'aucune référence `orca/sim/clock` n'a été reçue.
     pub synced: bool,
-}
-
-impl Timestamp {
-    pub fn to_datetime(self) -> DateTime<Utc> {
-        let millis = (self.at * 1000.0).round() as i64;
-        DateTime::from_timestamp_millis(millis).unwrap_or_default()
-    }
 }
 
 #[derive(Debug, Error, PartialEq)]
@@ -249,9 +241,6 @@ mod tests {
             at: T0 + 0.25,
             synced: true,
         };
-        let iso = ts
-            .to_datetime()
-            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-        assert_eq!(iso, "2025-12-01T12:00:00.250Z");
+        assert_eq!(crate::report::iso8601(ts.at), "2025-12-01T12:00:00.250Z");
     }
 }

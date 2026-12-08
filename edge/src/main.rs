@@ -1,35 +1,40 @@
 //! Contrôleur de bassin ORCA (edge).
 //!
 //! Interroge chaque capteur en Modbus TCP à sa période propre (temps simulé), prétraite et
-//! qualifie les mesures (P3 à P7), et publie la température en MQTT (provisoire, contrôleur v0).
+//! qualifie les mesures (P3 à P7), les agrège sur 5 minutes (P9) et publie le Rapport de bassin,
+//! seul format de données du contrôleur. Signale sa présence, avec un *Last Will*.
 
 mod acl;
+mod aggregate;
 mod clock;
 mod config;
 mod filter;
 mod fusion;
-mod measurement;
 mod modbus;
 mod pipeline;
 mod quality;
+mod report;
 mod schedule;
+mod store;
 
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS};
+use rumqttc::{AsyncClient, Event, LastWill, MqttOptions, Packet, QoS};
 use tokio::sync::watch;
 use tokio::time::{MissedTickBehavior, interval, sleep};
 use tracing_subscriber::EnvFilter;
 
 use crate::acl::SENSORS;
+use crate::aggregate::{Aggregator, Window};
 use crate::clock::{CLOCK_TOPIC, ClockRef, SimClock, wall_now};
 use crate::config::Config;
-use crate::measurement::Measurement;
 use crate::modbus::ModbusClient;
 use crate::pipeline::{Pipeline, Reading, Sample};
 use crate::quality::Quality;
+use crate::report::{Identity, Report};
 use crate::schedule::Schedule;
+use crate::store::{DB_FILE, Store};
 
 /// Référence d'horloge reçue, avec l'instant monotone et l'heure système de sa réception.
 type ClockUpdate = Option<(ClockRef, Instant, f64)>;
@@ -50,8 +55,7 @@ async fn main() -> ExitCode {
         .init();
     tracing::info!(site = %config.site, tank = %config.tank, "démarrage du contrôleur");
 
-    run(config).await;
-    ExitCode::SUCCESS
+    run(config).await
 }
 
 /// État de l'acquisition d'un bassin.
@@ -62,9 +66,25 @@ struct Controller {
     clock: SimClock,
     schedule: Schedule,
     pipeline: Pipeline,
+    aggregator: Aggregator,
+    store: Store,
+    boot_id: String,
 }
 
-async fn run(config: Config) {
+async fn run(config: Config) -> ExitCode {
+    let store = match std::fs::create_dir_all(&config.data_dir)
+        .map_err(|e| e.to_string())
+        .and_then(|()| Store::open(&config.data_dir.join(DB_FILE)).map_err(|e| e.to_string()))
+    {
+        Ok(store) => store,
+        Err(e) => {
+            tracing::error!(dir = %config.data_dir.display(), error = %e, "base locale inaccessible");
+            return ExitCode::FAILURE;
+        }
+    };
+    let boot_id = uuid::Uuid::new_v4().to_string();
+    tracing::info!(%boot_id, "identifiant de démarrage");
+
     let (clock_tx, mut clock_rx) = watch::channel::<ClockUpdate>(None);
     let mqtt = connect_mqtt(&config, clock_tx);
     let mut controller = Controller {
@@ -78,6 +98,9 @@ async fn run(config: Config) {
         clock: SimClock::unsynced(Instant::now(), wall_now()),
         schedule: Schedule::for_sensors(&SENSORS, config.nh3_watch_mg_l),
         pipeline: Pipeline::new(&SENSORS),
+        aggregator: Aggregator::default(),
+        store,
+        boot_id,
         config,
     };
 
@@ -100,9 +123,21 @@ async fn run(config: Config) {
     }
 
     tracing::info!("arrêt du contrôleur");
-    if let Err(e) = controller.mqtt.disconnect().await {
+    // Le Last Will n'est pas envoyé sur une déconnexion volontaire : on publie l'absence nous-mêmes.
+    let topic = presence_topic(&controller.config.site, &controller.config.tank);
+    let mqtt = &controller.mqtt;
+    if let Err(e) = mqtt
+        .publish(topic, QoS::AtLeastOnce, true, presence_payload(false))
+        .await
+    {
+        tracing::debug!(error = %e, "présence hors ligne non publiée");
+    }
+    if let Err(e) = mqtt.disconnect().await {
         tracing::debug!(error = %e, "déconnexion MQTT");
     }
+    // Laisse la boucle MQTT envoyer la présence et la déconnexion.
+    sleep(Duration::from_millis(500)).await;
+    ExitCode::SUCCESS
 }
 
 impl Controller {
@@ -118,6 +153,9 @@ impl Controller {
     async fn acquire(&mut self) {
         let now = Instant::now();
         let sim_now = self.clock.now(now);
+        if let Some(window) = self.aggregator.flush(sim_now) {
+            self.publish_report(window);
+        }
         let due = self.schedule.due(sim_now);
         if due.is_empty() {
             return;
@@ -156,28 +194,44 @@ impl Controller {
                 }
             }
             log_sample(sample);
+            if let Some(window) = self.aggregator.push(sample) {
+                self.publish_report(window);
+            }
         }
         for event in events {
             tracing::warn!(?event, "événement");
         }
-        if let Some(t) = samples.iter().find(|s| s.quantity == "temperature_c") {
-            self.publish_temperature(t);
-        }
     }
 
-    /// Publication provisoire de S01 sur `measurement/temperature` (contrôleur v0).
-    fn publish_temperature(&self, sample: &Sample) {
-        let Some(s01) = sample.sensors.iter().find(|p| p.sensor == "S01") else {
-            return;
+    /// Publie le Rapport de bassin d'une fenêtre close. Le numéro `seq` est écrit en base avant
+    /// l'envoi : un redémarrage ne le réutilise jamais.
+    fn publish_report(&self, window: Window) {
+        let seq = match self.store.next_seq() {
+            Ok(seq) => seq,
+            Err(e) => {
+                tracing::error!(error = %e, "numéro de rapport indisponible, rapport abandonné");
+                return;
+            }
         };
-        let measurement = Measurement {
-            sensor: s01.sensor,
-            value: s01.value,
-            unit: sample.unit,
-            timestamp: sample.timestamp.to_datetime(),
-        };
-        let topic = measurement::topic(&self.config.site, &self.config.tank);
-        let payload = serde_json::to_vec(&measurement).expect("mesure sérialisable");
+        let report = Report::new(
+            Identity {
+                site: self.config.site.clone(),
+                tank: self.config.tank.clone(),
+                config_version: 0,
+                seq,
+                boot_id: self.boot_id.clone(),
+            },
+            window,
+        );
+        tracing::info!(
+            seq,
+            start = %report.window.start,
+            quantities = report.aggregates.len(),
+            degraded = report.state.degraded,
+            "rapport de bassin"
+        );
+        let topic = report::topic(&self.config.site, &self.config.tank);
+        let payload = serde_json::to_vec(&report).expect("rapport sérialisable");
         // `try_publish` : un broker injoignable ne doit jamais bloquer l'acquisition.
         if let Err(e) = self
             .mqtt
@@ -209,6 +263,13 @@ fn connect_mqtt(config: &Config, clock_tx: watch::Sender<ClockUpdate>) -> AsyncC
     let client_id = format!("orca-edge-{}-{}", config.site, config.tank);
     let mut options = MqttOptions::new(client_id, &config.mqtt_host, config.mqtt_port);
     options.set_keep_alive(Duration::from_secs(30));
+    let presence = presence_topic(&config.site, &config.tank);
+    options.set_last_will(LastWill::new(
+        &presence,
+        presence_payload(false),
+        QoS::AtLeastOnce,
+        true,
+    ));
 
     let (client, mut eventloop) = AsyncClient::new(options, 64);
     let subscriber = client.clone();
@@ -220,6 +281,12 @@ fn connect_mqtt(config: &Config, clock_tx: watch::Sender<ClockUpdate>) -> AsyncC
                     tracing::info!(%broker, "connecté au broker MQTT");
                     if let Err(e) = subscriber.try_subscribe(CLOCK_TOPIC, QoS::AtLeastOnce) {
                         tracing::warn!(error = %e, "abonnement à l'horloge impossible");
+                    }
+                    let online = presence_payload(true);
+                    if let Err(e) =
+                        subscriber.try_publish(&presence, QoS::AtLeastOnce, true, online)
+                    {
+                        tracing::warn!(error = %e, "présence non publiée");
                     }
                 }
                 Ok(Event::Incoming(Packet::Publish(p))) if p.topic == CLOCK_TOPIC => {
@@ -242,6 +309,15 @@ fn connect_mqtt(config: &Config, clock_tx: watch::Sender<ClockUpdate>) -> AsyncC
     client
 }
 
+/// `orca/{site}/{tank}/presence`, *retained*, QoS 1.
+fn presence_topic(site: &str, tank: &str) -> String {
+    format!("orca/{site}/{tank}/presence")
+}
+
+fn presence_payload(online: bool) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({ "online": online })).expect("présence sérialisable")
+}
+
 async fn shutdown_signal() {
     let ctrl_c = async {
         let _ = tokio::signal::ctrl_c().await;
@@ -261,5 +337,20 @@ async fn shutdown_signal() {
     tokio::select! {
         () = ctrl_c => {}
         () = terminate => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn presence_et_last_will() {
+        assert_eq!(
+            presence_topic("parc-nice", "a1"),
+            "orca/parc-nice/a1/presence"
+        );
+        assert_eq!(presence_payload(true), br#"{"online":true}"#);
+        assert_eq!(presence_payload(false), br#"{"online":false}"#);
     }
 }
