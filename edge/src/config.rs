@@ -18,8 +18,12 @@ pub struct Config {
     pub modbus_timeout: Duration,
     pub mqtt_host: String,
     pub mqtt_port: u16,
-    /// Période de *polling* de S01 (60 s selon la carte Modbus).
-    pub poll_period: Duration,
+    /// Période réelle de la boucle d'acquisition. Les capteurs sont lus à leur période propre en
+    /// temps simulé ; ce pas doit rester inférieur à 60 s simulées divisées par le facteur.
+    pub tick: Duration,
+    /// Seuil de surveillance de l'ammoniaque (mg/L) : au-dessus, S08 est lu toutes les heures.
+    /// Provisoire, en attendant la configuration répliquée (#12).
+    pub nh3_watch_mg_l: Option<f64>,
     /// Filtre `tracing` (`info`, `debug`, `orca_edge=debug`…).
     pub log_level: String,
 }
@@ -63,10 +67,10 @@ impl Config {
             )?,
             mqtt_host: get("ORCA_EDGE_MQTT_HOST").unwrap_or_else(|| "127.0.0.1".into()),
             mqtt_port: parse("ORCA_EDGE_MQTT_PORT", get("ORCA_EDGE_MQTT_PORT"), 1883)?,
-            poll_period: seconds(
-                "ORCA_EDGE_POLL_PERIOD_S",
-                get("ORCA_EDGE_POLL_PERIOD_S"),
-                60.0,
+            tick: seconds("ORCA_EDGE_TICK_S", get("ORCA_EDGE_TICK_S"), 0.1)?,
+            nh3_watch_mg_l: optional_number(
+                "ORCA_EDGE_NH3_WATCH_MG_L",
+                get("ORCA_EDGE_NH3_WATCH_MG_L"),
             )?,
             log_level: get("ORCA_EDGE_LOG_LEVEL").unwrap_or_else(|| "info".into()),
         })
@@ -100,6 +104,18 @@ fn parse<T: std::str::FromStr>(
             name,
             value: v,
             reason: "nombre attendu",
+        }),
+    }
+}
+
+fn optional_number(name: &'static str, value: Option<String>) -> Result<Option<f64>, ConfigError> {
+    let Some(v) = value else { return Ok(None) };
+    match v.trim().parse::<f64>() {
+        Ok(x) if x.is_finite() && x >= 0.0 => Ok(Some(x)),
+        _ => Err(ConfigError::Invalid {
+            name,
+            value: v,
+            reason: "nombre positif attendu",
         }),
     }
 }
@@ -146,7 +162,8 @@ mod tests {
         assert_eq!(c.modbus_timeout, Duration::from_secs(5));
         assert_eq!(c.mqtt_host, "127.0.0.1");
         assert_eq!(c.mqtt_port, 1883);
-        assert_eq!(c.poll_period, Duration::from_secs(60));
+        assert_eq!(c.tick, Duration::from_millis(100));
+        assert_eq!(c.nh3_watch_mg_l, None);
         assert_eq!(c.log_level, "info");
     }
 
@@ -157,13 +174,15 @@ mod tests {
             ("ORCA_EDGE_MODBUS_HOST", "simulator"),
             ("ORCA_EDGE_MODBUS_PORT", "5021"),
             ("ORCA_EDGE_MQTT_HOST", "mosquitto"),
-            ("ORCA_EDGE_POLL_PERIOD_S", "0.5"),
+            ("ORCA_EDGE_TICK_S", "0.5"),
+            ("ORCA_EDGE_NH3_WATCH_MG_L", "0.02"),
         ]);
         let c = config(&vars).unwrap();
         assert_eq!(c.modbus_host, "simulator");
         assert_eq!(c.modbus_port, 5021);
         assert_eq!(c.mqtt_host, "mosquitto");
-        assert_eq!(c.poll_period, Duration::from_millis(500));
+        assert_eq!(c.tick, Duration::from_millis(500));
+        assert_eq!(c.nh3_watch_mg_l, Some(0.02));
     }
 
     #[test]
@@ -191,8 +210,10 @@ mod tests {
         for (name, value) in [
             ("ORCA_EDGE_MODBUS_PORT", "70000"),
             ("ORCA_EDGE_MODBUS_UNIT_ID", "abc"),
-            ("ORCA_EDGE_POLL_PERIOD_S", "0"),
-            ("ORCA_EDGE_POLL_PERIOD_S", "-1"),
+            ("ORCA_EDGE_TICK_S", "0"),
+            ("ORCA_EDGE_TICK_S", "-1"),
+            ("ORCA_EDGE_NH3_WATCH_MG_L", "-0.1"),
+            ("ORCA_EDGE_NH3_WATCH_MG_L", "beaucoup"),
             ("ORCA_EDGE_MODBUS_TIMEOUT_S", "NaN"),
         ] {
             let mut vars = MINIMAL.to_vec();
