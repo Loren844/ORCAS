@@ -19,7 +19,7 @@ web sont développés.
 | [`edge/`](edge/) | Contrôleur de bassin (un conteneur par bassin) | Rust, tokio, tokio-modbus, rumqttc, SQLite |
 | [`fog/`](fog/) | Serveur de parc : ingestion, alertes, analyse, API | Python, FastAPI, TimescaleDB |
 | `twin/` | Jumeau numérique de chaque bassin : recalage, prévision, « et si » | Python |
-| `model/` | Modèle physique partagé par le simulateur et le jumeau | Python |
+| [`model/`](model/) | Modèle physique partagé par le simulateur et le jumeau | Python |
 | [`web/`](web/) | Interface de supervision et console d'incidents | TypeScript, React, Vite |
 | [`docs/`](docs/) | Rapports de conception, schéma d'architecture | LaTeX |
 
@@ -34,8 +34,12 @@ cp .env.example .env                  # une fois
 docker compose up -d                  # broker, base, migrations
 python scripts/gen_compose.py         # génère compose.tanks.yml depuis config/tanks.yaml
 docker compose -f compose.yml -f compose.tanks.yml up -d --build   # + le simulateur et un contrôleur par bassin
-mosquitto_sub -h localhost -t 'orca/#' -v
+docker compose exec mosquitto mosquitto_sub -t 'orca/#' -v         # Ctrl+C pour quitter
 ```
+
+Pour une démonstration rapide, mettre `ORCA_EDGE_POLL_PERIOD_S=5` dans `.env` avant la commande
+`up` : une température par bassin toutes les 5 s au lieu de 60 s. Les mesures arrivent ensuite sur
+<http://localhost:8000/tanks>, et dans l'interface (voir [`web/`](web/README.md)).
 
 Les bassins se déclarent dans [`config/tanks.yaml`](config/tanks.yaml), les seuils dans
 [`config/profiles.yaml`](config/profiles.yaml). Après une modification de `tanks.yaml`, relancer
