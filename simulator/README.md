@@ -32,7 +32,11 @@ python3 -m venv .venv
 .venv/bin/pytest
 ```
 
-Le test de publication de l'horloge démarre un `mosquitto` local, et est ignoré s'il est absent.
+Sous Windows (PowerShell) : `python -m venv .venv`, puis `.venv\Scripts\pip`, `.venv\Scripts\ruff`
+et `.venv\Scripts\pytest` ; `;` à la place de `&&` avec Windows PowerShell 5.1.
+
+Le test de publication de l'horloge démarre un `mosquitto` local, et est ignoré s'il est absent
+(cas normal sous Windows).
 
 ## Lancer
 
@@ -40,6 +44,7 @@ Depuis la racine du dépôt :
 
 ```bash
 simulator/.venv/bin/orca-simulator --time-factor 600 --mqtt-host 127.0.0.1
+# PowerShell : simulator\.venv\Scripts\orca-simulator --time-factor 600 --mqtt-host 127.0.0.1
 ```
 
 Avec Docker (image construite depuis la racine, pour embarquer `model/`) :
@@ -49,6 +54,8 @@ docker build -f simulator/Dockerfile -t orca-simulator .
 docker run --rm -v "$PWD/config:/config:ro" -e ORCA_SIM_TANKS_FILE=/config/tanks.yaml \
   -p 5020-5025:5020-5025 orca-simulator --time-factor 600
 ```
+
+En PowerShell, la même commande sur une ligne (`$PWD` y vaut aussi le dossier courant).
 
 | Option | Variable | Défaut | Rôle |
 |---|---|---|---|

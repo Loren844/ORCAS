@@ -55,6 +55,7 @@ pourquoi quand il n'est pas évident.
 ```bash
 # Python (model, simulator, fog…), depuis le dossier du paquet
 .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/pytest
+# PowerShell : .venv\Scripts\ruff check . ; .venv\Scripts\ruff format --check . ; .venv\Scripts\pytest
 
 # Edge
 cd edge && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test

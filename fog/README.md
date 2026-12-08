@@ -22,19 +22,28 @@ docker compose up -d --build
 curl http://localhost:8000/tanks
 ```
 
-En local, avec le broker et la base de `compose.yml` déjà lancés :
+En local, avec le broker et la base de `compose.yml`, sans le fog en conteneur : il occupe le
+port 8000 et le même identifiant MQTT (`orca-fog`), et les deux se déconnectent l'un l'autre.
 
 ```bash
+docker compose up -d mosquitto db-migrate   # ou `docker compose stop fog` s'il tourne déjà
 cd fog
-python -m venv .venv && .venv/bin/pip install -e '.[dev]'   # Windows : .venv\Scripts\pip
+python -m venv .venv && .venv/bin/pip install -e '.[dev]'
 ORCA_FOG_TANKS_FILE=../config/tanks.yaml .venv/bin/orca-fog
 ```
 
-Publier une mesure à la main :
+En PowerShell :
+
+```powershell
+cd fog
+python -m venv .venv; .venv\Scripts\pip install -e '.[dev]'
+$env:ORCA_FOG_TANKS_FILE="..\config\tanks.yaml"; .venv\Scripts\orca-fog
+```
+
+Publier une mesure à la main (avec Windows PowerShell 5.1, écrire `\"` pour chaque `"` du JSON) :
 
 ```bash
-docker exec orca-mosquitto mosquitto_pub -t orca/parc-nice/a1/measurement/temperature \
-  -m '{"sensor":"S01","value":26.12,"unit":"°C","timestamp":"2026-12-01T13:20:00.000Z"}'
+docker compose exec mosquitto mosquitto_pub -t orca/parc-nice/a1/measurement/temperature -m '{"sensor":"S01","value":26.12,"unit":"°C","timestamp":"2026-12-01T13:20:00.000Z"}'
 ```
 
 ## Configuration
@@ -53,6 +62,7 @@ docker exec orca-mosquitto mosquitto_pub -t orca/parc-nice/a1/measurement/temper
 ```bash
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
 .venv/bin/pytest
+# PowerShell : .venv\Scripts\ruff check . ; .venv\Scripts\ruff format --check . ; .venv\Scripts\pytest
 ```
 
 Les tests n'ont besoin ni du broker ni de la base : l'API reçoit un dépôt factice.

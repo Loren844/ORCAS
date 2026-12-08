@@ -35,13 +35,21 @@ cargo test
 
 ## Lancer
 
-Contre le [simulateur](../simulator/README.md) et un broker MQTT locaux :
+Contre le [simulateur](../simulator/README.md) et le broker de `compose.yml`, chaque commande
+dans son terminal, depuis `edge/` :
 
 ```bash
-mosquitto -p 1883
-../simulator/.venv/bin/orca-simulator --time-factor 600
+docker compose up -d mosquitto
+../simulator/.venv/bin/orca-simulator --tanks-file ../config/tanks.yaml --time-factor 600
 ORCA_EDGE_SITE=brest ORCA_EDGE_TANK=b01 ORCA_EDGE_POLL_PERIOD_S=2 cargo run
-mosquitto_sub -t 'orca/#' -v
+docker compose exec mosquitto mosquitto_sub -t 'orca/#' -v
+```
+
+En PowerShell, les lignes 2 et 3 deviennent :
+
+```powershell
+..\simulator\.venv\Scripts\orca-simulator --tanks-file ..\config\tanks.yaml --time-factor 600
+$env:ORCA_EDGE_SITE="brest"; $env:ORCA_EDGE_TANK="b01"; $env:ORCA_EDGE_POLL_PERIOD_S="2"; cargo run
 ```
 
 Ou avec Docker (le simulateur et le broker joignables sous les noms `simulator` et `mosquitto`) :
