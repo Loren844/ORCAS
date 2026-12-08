@@ -67,7 +67,7 @@ impl Config {
             )?,
             mqtt_host: get("ORCA_EDGE_MQTT_HOST").unwrap_or_else(|| "127.0.0.1".into()),
             mqtt_port: parse("ORCA_EDGE_MQTT_PORT", get("ORCA_EDGE_MQTT_PORT"), 1883)?,
-            tick: seconds("ORCA_EDGE_TICK_S", get("ORCA_EDGE_TICK_S"), 0.1)?,
+            tick: seconds("ORCA_EDGE_TICK_S", get("ORCA_EDGE_TICK_S"), 0.05)?,
             nh3_watch_mg_l: optional_number(
                 "ORCA_EDGE_NH3_WATCH_MG_L",
                 get("ORCA_EDGE_NH3_WATCH_MG_L"),
@@ -162,7 +162,7 @@ mod tests {
         assert_eq!(c.modbus_timeout, Duration::from_secs(5));
         assert_eq!(c.mqtt_host, "127.0.0.1");
         assert_eq!(c.mqtt_port, 1883);
-        assert_eq!(c.tick, Duration::from_millis(100));
+        assert_eq!(c.tick, Duration::from_millis(50));
         assert_eq!(c.nh3_watch_mg_l, None);
         assert_eq!(c.log_level, "info");
     }

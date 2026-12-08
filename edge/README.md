@@ -80,6 +80,6 @@ docker run --rm -e ORCA_EDGE_SITE=brest -e ORCA_EDGE_TANK=b01 \
 | `ORCA_EDGE_MODBUS_TIMEOUT_S` | `5` | Délai maximal d'une connexion ou d'une lecture, en s |
 | `ORCA_EDGE_MQTT_HOST` | `127.0.0.1` | Broker MQTT |
 | `ORCA_EDGE_MQTT_PORT` | `1883` | Port du broker |
-| `ORCA_EDGE_TICK_S` | `0.1` | Pas réel de la boucle d'acquisition, en s ; doit rester sous 60 s / facteur de l'horloge |
+| `ORCA_EDGE_TICK_S` | `0.05` | Pas réel de la boucle d'acquisition, en s ; doit rester sous 60 s / facteur de l'horloge |
 | `ORCA_EDGE_NH3_WATCH_MG_L` | aucun | Seuil de surveillance de l'ammoniaque (provisoire, en attendant #12) |
 | `ORCA_EDGE_LOG_LEVEL` | `info` | Filtre de journalisation (`debug`, `orca_edge=debug`…) |

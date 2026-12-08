@@ -110,7 +110,13 @@ impl Schedule {
     /// Enregistre la lecture du capteur `index` à `now`, avec sa valeur si elle est utilisable.
     pub fn done(&mut self, index: usize, now: f64, value: Option<f64>) {
         let entry = &mut self.entries[index];
-        entry.last_read = Some(now);
+        // Période fixe : on cale la lecture suivante sur l'échéance, pas sur l'instant de lecture,
+        // pour que le retard dû au pas de la boucle ne s'accumule pas.
+        let due = entry.next_due();
+        entry.last_read = Some(match entry.policy {
+            Policy::Fixed(period) if due.is_finite() && now >= due && now - due < period => due,
+            _ => now,
+        });
         if value.is_some() {
             entry.last_value = value;
         }
@@ -164,6 +170,20 @@ mod tests {
         assert!(s.due(T0 + 59.0).is_empty());
         assert_eq!(s.due(T0 + 60.0), [0]);
         assert_eq!(s.due(T0 + 300.0), [0, 1]);
+    }
+
+    #[test]
+    fn le_retard_de_lecture_ne_s_accumule_pas() {
+        let mut s = Schedule::for_sensors(&[S01], None);
+        s.done(0, T0, Some(26.0));
+        // Lue avec 20 s de retard : la suivante reste due à T0 + 120.
+        s.done(0, T0 + 80.0, Some(26.0));
+        assert!(s.due(T0 + 119.0).is_empty());
+        assert_eq!(s.due(T0 + 120.0), [0]);
+        // Un retard d'une période entière ou plus : on repart de l'instant de lecture.
+        s.done(0, T0 + 400.0, Some(26.0));
+        assert_eq!(s.due(T0 + 459.0), Vec::<usize>::new());
+        assert_eq!(s.due(T0 + 460.0), [0]);
     }
 
     #[test]
