@@ -31,14 +31,21 @@ Acquisition, prétraitement et qualification (issue #7) :
 Code : `acl.rs`, `schedule.rs`, `filter.rs`, `clock.rs`, `fusion.rs`, `quality.rs`, assemblés et
 testables sans réseau dans `pipeline.rs`.
 
-Publication (provisoire, contrôleur v0) : la température filtrée de S01 en QoS 0 sur
-`orca/{site}/{tank}/measurement/temperature`, jusqu'au Rapport de bassin (#8) :
+Agrégation et publication (issue #8) :
 
-```json
-{"sensor": "S01", "value": 24.12, "unit": "°C", "timestamp": "2026-11-24T18:30:00.000Z"}
-```
+- **P9** : fenêtres de 5 minutes simulées, alignées sur les multiples de 5 minutes. Par grandeur :
+  moyenne, min, max, écart-type, échantillons retenus (`n_valid`, VALIDE) et rejetés, qualité et
+  motif. Une grandeur sans mesure dans la fenêtre (ammoniaque, réactif) est omise ;
+- **Rapport de bassin** ([schéma](../docs/contracts/rapport-de-bassin.schema.json)) publié à la
+  fin de chaque fenêtre sur `orca/{site}/{tank}/report`, QoS 0. C'est le seul *topic* de données
+  du contrôleur. `identity.seq` est un compteur persisté en SQLite (incrémenté avant l'envoi,
+  il survit au redémarrage) et `identity.boot_id` un UUID tiré à chaque démarrage. Les blocs
+  `state` (NOMINAL, `degraded` si une grandeur vitale n'est pas VALIDE), `local_model` et
+  `commands` restent minimaux jusqu'à #12, #18 et #13 ;
+- **présence** : `{"online": true}` sur `orca/{site}/{tank}/presence` (QoS 1, *retained*) à chaque
+  connexion ; *Last Will* `{"online": false}`, publié aussi à l'arrêt propre.
 
-`value` vaut `null` quand la lecture est inutilisable (sentinelle, hors plage, sonde muette).
+Code : `aggregate.rs`, `report.rs`, `store.rs`.
 
 Le contrôleur ne s'arrête pas sur une panne : la connexion Modbus est rouverte au tour suivant, le
 client MQTT se reconnecte seul et une publication impossible est abandonnée sans bloquer
@@ -53,22 +60,29 @@ cargo test
 
 ## Lancer
 
-Contre le [simulateur](../simulator/README.md) et un broker MQTT locaux :
+Contre le [simulateur](../simulator/README.md) et un broker MQTT locaux (à ×600, un rapport
+toutes les 0,5 s) :
 
 ```bash
 mosquitto -p 1883
-../simulator/.venv/bin/orca-simulator --time-factor 600
-ORCA_EDGE_SITE=brest ORCA_EDGE_TANK=b01 cargo run
-mosquitto_sub -t 'orca/#' -v
+../simulator/.venv/bin/orca-simulator --tank a1 --time-factor 600 --mqtt-host 127.0.0.1
+ORCA_EDGE_SITE=parc-nice ORCA_EDGE_TANK=a1 cargo run
+mosquitto_sub -t 'orca/parc-nice/a1/#' -v
 ```
+
+La base locale est créée dans `./data` (`ORCA_EDGE_DATA_DIR`).
 
 Ou avec Docker (le simulateur et le broker joignables sous les noms `simulator` et `mosquitto`) :
 
 ```bash
 docker build -t orca-edge .
 docker run --rm -e ORCA_EDGE_SITE=brest -e ORCA_EDGE_TANK=b01 \
-  -e ORCA_EDGE_MODBUS_HOST=simulator -e ORCA_EDGE_MQTT_HOST=mosquitto orca-edge
+  -e ORCA_EDGE_MODBUS_HOST=simulator -e ORCA_EDGE_MQTT_HOST=mosquitto \
+  -v orca-edge-b01:/var/lib/orca-edge orca-edge
 ```
+
+Le volume conserve le compteur des rapports d'un redémarrage à l'autre ; `scripts/gen_compose.py`
+en déclare un par bassin.
 
 | Variable | Défaut | Rôle |
 |---|---|---|
@@ -82,4 +96,5 @@ docker run --rm -e ORCA_EDGE_SITE=brest -e ORCA_EDGE_TANK=b01 \
 | `ORCA_EDGE_MQTT_PORT` | `1883` | Port du broker |
 | `ORCA_EDGE_TICK_S` | `0.05` | Pas réel de la boucle d'acquisition, en s ; doit rester sous 60 s / facteur de l'horloge |
 | `ORCA_EDGE_NH3_WATCH_MG_L` | aucun | Seuil de surveillance de l'ammoniaque (provisoire, en attendant #12) |
+| `ORCA_EDGE_DATA_DIR` | `data` (`/var/lib/orca-edge` dans l'image) | Dossier de la base SQLite locale |
 | `ORCA_EDGE_LOG_LEVEL` | `info` | Filtre de journalisation (`debug`, `orca_edge=debug`…) |
