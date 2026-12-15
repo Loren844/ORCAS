@@ -9,11 +9,13 @@
     "schema_version": { "const": 1 },
     "identity": {
       "type": "object",
-      "required": ["site", "tank", "config_version"],
+      "required": ["site", "tank", "config_version", "seq", "boot_id"],
       "properties": {
         "site": { "type": "string" },
         "tank": { "type": "string" },
-        "config_version": { "type": "integer", "description": "Version de configuration appliquée par le contrôleur" }
+        "config_version": { "type": "integer", "description": "Version de configuration appliquée par le contrôleur" },
+        "seq": { "type": "integer", "minimum": 1, "description": "Numéro du rapport, monotone et persisté : deux rapports successifs d'un bassin ont des seq consécutifs, y compris après un redémarrage" },
+        "boot_id": { "type": "string", "format": "uuid", "description": "Identifiant tiré à chaque démarrage du contrôleur" }
       }
     },
     "window": {
