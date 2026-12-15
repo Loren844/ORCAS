@@ -8,7 +8,8 @@
 Le fichier généré déclare :
   - `simulator` : un seul simulateur pour tous les bassins, un serveur Modbus TCP par bassin,
     joignable sur `field_net` sous l'alias `sim-<id>` ;
-  - `edge-<id>` : un contrôleur par bassin, sur `orca_net` et `field_net`.
+  - `edge-<id>` : un contrôleur par bassin, sur `orca_net` et `field_net`, avec son volume
+    `edge-<id>-data` (base SQLite locale, qui survit au redémarrage du conteneur).
 
 Le fichier ne se lance pas seul : il réutilise les réseaux et le broker de `compose.yml`.
 
@@ -116,6 +117,7 @@ def build_services(tanks_cfg: dict[str, Any], profile_ids: set[str]) -> dict[str
                 "ORCA_EDGE_NH3_WATCH_MG_L": "${ORCA_EDGE_NH3_WATCH_MG_L:-}",
                 "ORCA_EDGE_LOG_LEVEL": "${ORCA_EDGE_LOG_LEVEL:-info}",
             },
+            "volumes": [f"edge-{tank_id}-data:/var/lib/orca-edge"],
             "depends_on": {
                 "mosquitto": {"condition": "service_healthy"},
                 "simulator": {"condition": "service_healthy"},
@@ -186,8 +188,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"erreur : {e}", file=sys.stderr)
         return 1
 
+    volumes = {f"edge-{tank['id']}-data": {} for tank in tanks_cfg["tanks"]}
     document = yaml.safe_dump(
-        {"services": services}, sort_keys=False, allow_unicode=True, width=100
+        {"services": services, "volumes": volumes},
+        sort_keys=False,
+        allow_unicode=True,
+        width=100,
     )
     args.output.write_text(HEADER + document, encoding="utf-8")
 

@@ -13,8 +13,14 @@ RUN cargo build --release --locked
 
 FROM debian:bookworm-slim
 
-RUN useradd --system --uid 1000 orca
+RUN useradd --system --uid 1000 orca \
+    && mkdir -p /var/lib/orca-edge && chown orca /var/lib/orca-edge
 COPY --from=build /src/target/release/orca-edge /usr/local/bin/orca-edge
 USER orca
+
+# Base SQLite locale (numéro des rapports, puis tampon) : à monter en volume pour survivre au
+# redémarrage du conteneur.
+ENV ORCA_EDGE_DATA_DIR=/var/lib/orca-edge
+VOLUME /var/lib/orca-edge
 
 ENTRYPOINT ["orca-edge"]
