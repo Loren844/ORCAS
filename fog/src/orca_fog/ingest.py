@@ -1,4 +1,4 @@
-"""Ingestion MQTT : abonnement aux mesures et écriture en base."""
+"""Ingestion MQTT : mesures, rapports, présence et horloge simulée."""
 
 from __future__ import annotations
 
@@ -7,7 +7,15 @@ import logging
 
 import aiomqtt
 
-from orca_fog.messages import MEASUREMENT_FILTER, MessageError, parse_measurement
+from orca_fog.live import LivePark
+from orca_fog.messages import (
+    CLOCK_TOPIC,
+    MEASUREMENT_FILTER,
+    PRESENCE_FILTER,
+    REPORT_FILTER,
+    MessageError,
+    parse_measurement,
+)
 from orca_fog.repository import Repository
 from orca_fog.settings import Settings
 
@@ -32,17 +40,35 @@ async def handle_message(repo: Repository, topic: str, payload: bytes | str) -> 
         log.debug("doublon ignoré : %s %s", topic, measurement.timestamp)
 
 
-async def run_ingest(settings: Settings, repo: Repository) -> None:
+# L'horloge d'abord : les messages *retained* arrivent dans l'ordre des abonnements, et la
+# réception des rapports et des présences est datée avec elle.
+SUBSCRIPTIONS = (CLOCK_TOPIC, PRESENCE_FILTER, REPORT_FILTER, MEASUREMENT_FILTER)
+
+
+async def dispatch(live: LivePark, topic: aiomqtt.Topic, payload: bytes | str) -> None:
+    """Aiguille un message selon son topic."""
+    if topic.matches(REPORT_FILTER):
+        await live.handle_report(topic.value, payload)
+    elif topic.matches(PRESENCE_FILTER):
+        live.handle_presence(topic.value, payload)
+    elif topic.matches(CLOCK_TOPIC):
+        live.handle_clock(payload)
+    elif topic.matches(MEASUREMENT_FILTER):
+        await handle_message(live.repo, topic.value, payload)
+
+
+async def run_ingest(settings: Settings, live: LivePark) -> None:
     """Boucle infinie : se reconnecte au broker tant que la tâche n'est pas annulée."""
     while True:
         try:
             async with aiomqtt.Client(
                 settings.mqtt_host, settings.mqtt_port, identifier="orca-fog"
             ) as client:
-                await client.subscribe(MEASUREMENT_FILTER, qos=1)
+                for topic in SUBSCRIPTIONS:
+                    await client.subscribe(topic, qos=1)
                 log.info(
                     "abonné à %s sur %s:%d",
-                    MEASUREMENT_FILTER,
+                    ", ".join(SUBSCRIPTIONS),
                     settings.mqtt_host,
                     settings.mqtt_port,
                 )
@@ -50,7 +76,7 @@ async def run_ingest(settings: Settings, repo: Repository) -> None:
                     payload = message.payload
                     if not isinstance(payload, bytes | str):
                         payload = bytes(payload or b"")
-                    await handle_message(repo, message.topic.value, payload)
+                    await dispatch(live, message.topic, payload)
         except aiomqtt.MqttError as e:
             log.warning(
                 "broker injoignable (%s), nouvelle tentative dans %.0f s", e, RECONNECT_DELAY_S

@@ -77,7 +77,8 @@ services:
     networks:
       - orca_net
 
-  # Serveur de parc : ingestion MQTT, base, API REST (issue #5).
+  # Serveur de parc : ingestion MQTT, base, API REST (issue #5), Rapport de bassin, présence et
+  # WebSocket temps réel (issue #9).
   fog:
     build: ./fog
     container_name: orca-fog
@@ -91,9 +92,11 @@ services:
       ORCA_FOG_MQTT_HOST: mosquitto
       ORCA_FOG_DATABASE_URL: postgresql://${POSTGRES_USER:-orca}:${POSTGRES_PASSWORD:?définir POSTGRES_PASSWORD (cp .env.example .env)}@timescaledb:5432/${POSTGRES_DB:-orca}
       ORCA_FOG_TANKS_FILE: /config/tanks.yaml
+      ORCA_FOG_REPORT_SCHEMA_FILE: /contracts/rapport-de-bassin.schema.json
       ORCA_FOG_LOG_LEVEL: ${ORCA_FOG_LOG_LEVEL:-info}
     volumes:
       - ./config/tanks.yaml:/config/tanks.yaml:ro
+      - ./docs/contracts/rapport-de-bassin.schema.json:/contracts/rapport-de-bassin.schema.json:ro
     ports:
       - "127.0.0.1:${FOG_PORT:-8000}:8000"
     networks:
