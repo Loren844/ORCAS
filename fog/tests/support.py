@@ -9,7 +9,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from orca_fog.messages import Measurement, Report
+from orca_fog.alerts import Alert
+from orca_fog.commands import Command
+from orca_fog.messages import EdgeAlert, Measurement, Report
 from orca_fog.repository import LatestValue, StoredReport, TankState
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -83,6 +85,9 @@ class FakeRepository:
     def __init__(self) -> None:
         self.inserted: list[Measurement] = []
         self.reports: dict[tuple[str, datetime], tuple[Report, datetime]] = {}
+        self.alert_events: dict[tuple[str, str, datetime], uuid.UUID | None] = {}
+        self.alerts: dict[uuid.UUID, Alert] = {}
+        self.commands: dict[str, Command] = {}
         self.fail = False
 
     async def insert_measurement(self, m: Measurement) -> bool:
@@ -130,6 +135,76 @@ class FakeRepository:
             )
             for r, received in latest.values()
         ]
+
+    async def insert_alert_event(self, a: EdgeAlert, received_at: datetime) -> bool:
+        key = (a.tank, a.cause, a.timestamp)
+        if key in self.alert_events:
+            return False
+        self.alert_events[key] = None
+        return True
+
+    async def link_alert_event(self, a: EdgeAlert, alert_id: uuid.UUID) -> None:
+        self.alert_events[(a.tank, a.cause, a.timestamp)] = alert_id
+
+    async def save_alert(self, alert: Alert) -> None:
+        if self.fail:
+            raise OSError("base injoignable")
+        open_same_cause = [
+            x
+            for x in self.alerts.values()
+            if (x.tank, x.cause) == (alert.tank, alert.cause)
+            and x.status != "CLOSE"
+            and x.id != alert.id
+        ]
+        # Index unique partiel de la migration 003 : une cause = une alerte non close.
+        assert alert.status == "CLOSE" or not open_same_cause, "deux alertes pour une cause"
+        self.alerts[alert.id] = copy.deepcopy(alert)
+
+    async def open_alerts(self) -> list[Alert]:
+        return [copy.deepcopy(a) for a in self.alerts.values() if a.status != "CLOSE"]
+
+    async def list_alerts(
+        self, statuses: list[str] | None, tank: str | None, limit: int
+    ) -> list[Alert]:
+        found = [
+            copy.deepcopy(a)
+            for a in self.alerts.values()
+            if (statuses is None or a.status in statuses) and (tank is None or a.tank == tank)
+        ]
+        return sorted(found, key=lambda a: a.opened_at, reverse=True)[:limit]
+
+    async def insert_command(self, c: Command) -> None:
+        if self.fail:
+            raise OSError("base injoignable")
+        assert c.id not in self.commands
+        self.commands[c.id] = copy.deepcopy(c)
+
+    async def update_command(self, c: Command) -> None:
+        self.commands[c.id] = copy.deepcopy(c)
+
+    async def get_command(self, command_id: str) -> Command | None:
+        c = self.commands.get(command_id)
+        return copy.deepcopy(c)
+
+    async def pending_commands(self) -> list[Command]:
+        return [copy.deepcopy(c) for c in self.commands.values() if c.status == "pending"]
+
+    async def list_commands(self, tank: str, limit: int) -> list[Command]:
+        found = [copy.deepcopy(c) for c in self.commands.values() if c.tank == tank]
+        return sorted(found, key=lambda c: c.issued_at, reverse=True)[:limit]
+
+
+class FakePublisher:
+    """Broker factice : garde les messages publiés."""
+
+    def __init__(self) -> None:
+        self.published: list[tuple[str, dict[str, Any], int]] = []
+        self.fail = False
+
+    async def publish(self, topic: str, payload: bytes, qos: int) -> None:
+        if self.fail:
+            raise ConnectionError("broker injoignable")
+        self.published.append((topic, json.loads(payload), qos))
 
 
 class FakeTime:

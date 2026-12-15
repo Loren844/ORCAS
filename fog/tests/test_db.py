@@ -8,6 +8,7 @@ des bases (par exemple celle de `compose.yml`). Chaque test travaille dans une b
 
 from __future__ import annotations
 
+import json
 import os
 import uuid
 from collections.abc import AsyncIterator
@@ -17,11 +18,13 @@ from pathlib import Path
 import asyncpg
 import pytest
 
+from orca_fog.alerts import AlertEngine, Detection
+from orca_fog.commands import Command
 from orca_fog.live import LivePark
-from orca_fog.messages import ReportValidator, parse_report
+from orca_fog.messages import EdgeAlert, ReportValidator, parse_alert, parse_report
 from orca_fog.repository import PgRepository
 from orca_fog.tanks import load_park
-from support import BOOT, T0, TANKS, WINDOW, payload, report_doc, topic
+from support import BOOT, SCHEMA, T0, TANKS, WINDOW, payload, report_doc, topic
 
 URL = os.environ.get("ORCA_FOG_TEST_DATABASE_URL")
 MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
@@ -124,3 +127,100 @@ async def test_ingestion_de_bout_en_bout(pool, validator) -> None:
     restarted = LivePark(park, repo, validator)
     await restarted.restore()
     assert restarted.tanks["a1"].report == report_doc(seq=3)
+
+
+# -- Alertes et commandes (#15) ---------------------------------------------------------------
+
+
+def edge_alert(minute: int, active: bool = True) -> EdgeAlert:
+    return parse_alert(
+        "orca/parc-nice/a1/alert/critique",
+        json.dumps(
+            {
+                "type": "threshold",
+                "subject": "temperature_c",
+                "active": active,
+                "timestamp": f"2026-12-01T13:{minute:02d}:00Z",
+                "message": "Température haute",
+                "detail": {"value": 29.4},
+            }
+        ),
+    )
+
+
+async def test_alerte_persistee_et_relue(pool) -> None:
+    repo = PgRepository(pool, "parc-nice")
+    engine = AlertEngine(repo, lambda m: None)
+    alert, _ = engine.observe(
+        Detection("a1", "threshold:temperature_c", True, T0, "critique", "haute", {"v": 29.4})
+    )
+    engine.observe(Detection("a1", "threshold:temperature_c", True, T0 + WINDOW, "critique"))
+    await engine.writer.flush()
+    [stored] = await repo.open_alerts()
+    assert stored == alert
+    engine.acknowledge(alert.id, "tech", T0 + 2 * WINDOW)
+    engine.observe(Detection("a1", "threshold:temperature_c", False, T0 + 3 * WINDOW))
+    await engine.writer.flush()
+    assert await repo.open_alerts() == []
+    [closed] = await repo.list_alerts(["CLOSE"], "a1", 10)
+    assert (closed.status, closed.acknowledged_by, closed.occurrences) == ("CLOSE", "tech", 2)
+    assert await repo.list_alerts(["OUVERTE"], None, 10) == []
+
+
+async def test_une_seule_alerte_non_close_par_cause(pool) -> None:
+    repo = PgRepository(pool, "parc-nice")
+    first = AlertEngine(repo, lambda m: None)
+    second = AlertEngine(repo, lambda m: None)
+    first.observe(Detection("a1", "presence", True, T0))
+    await first.writer.flush()
+    with pytest.raises(asyncpg.UniqueViolationError):
+        alert, _ = second.observe(Detection("a1", "presence", True, T0))
+        await repo.save_alert(alert)
+
+
+async def test_journal_des_alertes_de_l_edge(pool) -> None:
+    repo = PgRepository(pool, "parc-nice")
+    park = load_park(TANKS)
+    await repo.sync_tanks(park)
+    received = T0 + WINDOW
+    assert await repo.insert_alert_event(edge_alert(0), received) is True
+    assert await repo.insert_alert_event(edge_alert(0), received) is False
+    live = LivePark(park, repo, ReportValidator.from_file(SCHEMA))
+    await live.handle_alert(
+        "orca/parc-nice/a1/alert/critique",
+        json.dumps(
+            {"type": "threshold", "subject": "temperature_c", "timestamp": "2026-12-01T13:05:00Z"}
+        ),
+    )
+    await live.alerts.writer.flush()
+    [alert] = live.alerts.open_alerts()
+    linked = await pool.fetchval("SELECT alert_id FROM alert_event WHERE ts = $1", T0 + WINDOW)
+    assert linked == alert.id
+
+
+async def test_commande_persistee(pool) -> None:
+    repo = PgRepository(pool, "parc-nice")
+    command = Command(
+        id=str(uuid.uuid4()),
+        site="parc-nice",
+        tank="a1",
+        actuator="A01",
+        mode="MANUEL",
+        value=27.5,
+        requested_by="tech",
+        issued_at=T0,
+        ttl_s=300,
+    )
+    await repo.insert_command(command)
+    assert [c.id for c in await repo.pending_commands()] == [command.id]
+    command.status = "clipped"
+    command.reason = "rampe"
+    command.applied_value = 26.5
+    command.acked_at = T0 + WINDOW
+    await repo.update_command(command)
+    assert await repo.get_command(command.id) == command
+    assert await repo.pending_commands() == []
+    row = await pool.fetchrow("SELECT result, issued_at FROM command")
+    assert (row["result"], row["issued_at"]) == ("clipped", T0)
+    assert await repo.list_commands("a1", 10) == [command]
+    assert await repo.get_command("inconnue") is None
