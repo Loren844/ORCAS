@@ -13,6 +13,39 @@ Langage : Python. Voir le [périmètre](../docs/PERIMETRE-POC.md#fog).
 - `GET /tanks` : chaque bassin avec la dernière mesure de chaque grandeur
   ([contrat](../docs/contracts/fog-api.md)) ; documentation OpenAPI sur `/docs`.
 
+## Rapport de bassin, présence et temps réel (issue #9)
+
+- s'abonne à `orca/+/+/report`, valide chaque rapport contre
+  [le schéma](../docs/contracts/rapport-de-bassin.schema.json) et l'écrit dans `tank_report`, ses
+  agrégats dans `measurement_agg`, en `INSERT … ON CONFLICT DO NOTHING` sur `(tank, window_start)` :
+  un rapport rejoué n'est stocké qu'une fois ;
+- double horodatage : `window_end` (mesure, posé par le contrôleur) et `received_at` (réception par
+  le fog), tous deux en temps simulé. `received_at` est calculé avec l'horloge `orca/sim/clock` ;
+  l'écart `received_at − window_end` mesure le retard de transmission, par exemple la durée d'une
+  coupure pour un rapport rejoué par le tampon ;
+- contrôle de `identity.seq` par bassin ([sequence.py](src/orca_fog/sequence.py)) : `seq` suivant
+  accepté ; trou signalé dans les logs (et accepté s'il est comblé plus tard) ; `seq` déjà dépassé
+  avec le même `boot_id` : doublon ignoré s'il s'agit du même rapport, sinon rejeu suspect rejeté ;
+- présence : `orca/+/+/presence` (`{"online": …}`, *Last Will*), et `HORS LIGNE` (`timeout`)
+  après 3 périodes de rapport (15 min simulées) sans rapport ; un rapport valide, même doublon,
+  compte comme signe de vie ;
+- WebSocket `/ws` : `snapshot` à la connexion, puis chaque nouveau rapport et chaque changement de
+  présence ([contrat](../docs/contracts/fog-api.md#websocket-ws)). Un rapport rejoué en retard
+  est historisé mais pas diffusé s'il est plus ancien que le dernier rapport connu du bassin ;
+- au démarrage, relit en base le dernier rapport de chaque bassin et l'état de séquence.
+
+Le fog suit le temps simulé de la base : si le simulateur repart d'un temps simulé déjà couvert
+(nouveau `docker compose up` sans `--sim-start`), les fenêtres déjà en base sont rejetées
+(« la fenêtre est déjà en base »). Repartir d'une base vide : `docker compose down -v`.
+
+Écart mesure / réception des derniers rapports :
+
+```bash
+docker exec orca-timescaledb psql -U orca -c \
+  "SELECT tank, seq, window_end, received_at - window_end AS ecart
+   FROM tank_report ORDER BY received_at DESC LIMIT 10"
+```
+
 ## Lancement
 
 Avec Docker, depuis la racine du dépôt (le service attend la migration de la base) :
@@ -27,7 +60,8 @@ En local, avec le broker et la base de `compose.yml` déjà lancés :
 ```bash
 cd fog
 python -m venv .venv && .venv/bin/pip install -e '.[dev]'   # Windows : .venv\Scripts\pip
-ORCA_FOG_TANKS_FILE=../config/tanks.yaml .venv/bin/orca-fog
+ORCA_FOG_TANKS_FILE=../config/tanks.yaml \
+  ORCA_FOG_REPORT_SCHEMA_FILE=../docs/contracts/rapport-de-bassin.schema.json .venv/bin/orca-fog
 ```
 
 Publier une mesure à la main :
@@ -45,6 +79,7 @@ docker exec orca-mosquitto mosquitto_pub -t orca/parc-nice/a1/measurement/temper
 | `ORCA_FOG_MQTT_PORT` | `1883` | Port du broker |
 | `ORCA_FOG_DATABASE_URL` | `postgresql://orca:orca-dev@localhost:5432/orca` | Base TimescaleDB |
 | `ORCA_FOG_TANKS_FILE` | `config/tanks.yaml` | Déclaration des bassins |
+| `ORCA_FOG_REPORT_SCHEMA_FILE` | `docs/contracts/rapport-de-bassin.schema.json` | JSON Schema du Rapport de bassin |
 | `ORCA_FOG_HOST`, `ORCA_FOG_PORT` | `0.0.0.0`, `8000` | Écoute HTTP |
 | `ORCA_FOG_LOG_LEVEL` | `info` | Niveau de journalisation |
 
@@ -55,4 +90,12 @@ docker exec orca-mosquitto mosquitto_pub -t orca/parc-nice/a1/measurement/temper
 .venv/bin/pytest
 ```
 
-Les tests n'ont besoin ni du broker ni de la base : l'API reçoit un dépôt factice.
+Les tests n'ont besoin ni du broker ni de la base : l'API reçoit un dépôt factice. Les tests du
+dépôt contre une vraie base (`tests/test_db.py`) sont ignorés sauf si `ORCA_FOG_TEST_DATABASE_URL`
+désigne une base TimescaleDB où l'utilisateur peut créer des bases ; chaque test travaille dans une
+base jetable :
+
+```bash
+docker compose up -d timescaledb
+ORCA_FOG_TEST_DATABASE_URL=postgresql://orca:orca-dev@localhost:5432/orca .venv/bin/pytest
+```
