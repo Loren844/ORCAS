@@ -2,8 +2,9 @@
 
 `LivePark` garde en mémoire, pour chaque bassin déclaré, le dernier rapport reçu et la présence de
 son contrôleur, et pousse chaque changement aux clients du WebSocket `/ws`
-(docs/contracts/fog-api.md). Les horodatages de réception sont en temps simulé, calculés avec
-l'horloge `orca/sim/clock`.
+(docs/contracts/fog-api.md). Il porte aussi le moteur d'alertes (`alerts`), alimenté par les
+rapports, la présence et les alertes de l'edge, et le suivi des commandes (`commands`). Les
+horodatages de réception sont en temps simulé, calculés avec l'horloge `orca/sim/clock`.
 """
 
 from __future__ import annotations
@@ -16,11 +17,15 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
+from orca_fog.alerts import AlertEngine, Detection, presence_detection, report_detections
+from orca_fog.commands import CommandService, Publisher
 from orca_fog.messages import (
     MessageError,
     ReportValidator,
     SimClock,
+    parse_alert,
     parse_clock,
+    parse_command_ack,
     parse_presence,
     parse_report,
 )
@@ -99,6 +104,7 @@ class LivePark:
         *,
         offline_after: timedelta = REPORT_PERIOD * MISSED_PERIODS,
         real_time: Callable[[], float] = time.time,
+        publisher: Publisher | None = None,
     ) -> None:
         self.site = park.site
         ordered = sorted(park.tanks, key=lambda t: t.id)
@@ -111,6 +117,10 @@ class LivePark:
         self._real_time = real_time
         self._clients: set[Client] = set()
         self._warned_no_clock = False
+        self.alerts = AlertEngine(repo, self._broadcast)
+        self.commands = CommandService(
+            park.site, repo, publisher or _NoPublisher(), self._broadcast, self.sim_now
+        )
 
     # -- Horloge -----------------------------------------------------------------------------
 
@@ -136,7 +146,10 @@ class LivePark:
     # -- Démarrage ---------------------------------------------------------------------------
 
     async def restore(self) -> None:
-        """Recharge de la base le dernier rapport de chaque bassin et l'état de séquence."""
+        """Recharge de la base le dernier rapport de chaque bassin, l'état de séquence, les
+        alertes non closes et les commandes en attente de réponse."""
+        await self.alerts.restore()
+        await self.commands.restore()
         for stored in await self.repo.latest_reports():
             self.sequences.restore(stored.tank, stored.seq, stored.boot_id, stored.boots)
             tank = self.tanks.get(stored.tank)
@@ -230,6 +243,8 @@ class LivePark:
                     "report": report.document,
                 }
             )
+            for detection in report_detections(report):
+                self.alerts.observe(detection)
         return True
 
     # -- Présence ----------------------------------------------------------------------------
@@ -277,9 +292,11 @@ class LivePark:
                 self._set_presence(tank, False, "timeout", now)
 
     async def watch_timeouts(self, interval_s: float = 1.0) -> None:
-        """Boucle de `check_timeouts`, en temps réel ; tourne jusqu'à annulation."""
+        """Boucle de `check_timeouts` et de l'expiration des commandes, en temps réel ; tourne
+        jusqu'à annulation."""
         while True:
             self.check_timeouts()
+            self.commands.check_expirations()
             await asyncio.sleep(interval_s)
 
     def _set_presence(
@@ -291,6 +308,59 @@ class LivePark:
         tank.presence = Presence(online, now, reason)
         log.info("présence %s : %s (%s)", tank.id, "en ligne" if online else "HORS LIGNE", reason)
         self._broadcast({"type": "presence", "tank": tank.id, **tank.presence.to_json()})
+        self.alerts.observe(presence_detection(tank.id, online, reason, now))
+
+    # -- Alertes de l'edge et réponses aux commandes ----------------------------------------
+
+    async def handle_alert(self, topic: str, payload: bytes | str) -> None:
+        """Alerte locale de l'edge : journalisée (sans doublon), puis confiée au moteur."""
+        try:
+            alert = parse_alert(topic, payload)
+        except MessageError as e:
+            log.warning("alerte ignorée : %s", e)
+            return
+        try:
+            new = await self.repo.insert_alert_event(alert, self.sim_now())
+        except Exception:
+            # Le moteur écarte de lui-même une détection déjà prise en compte.
+            log.exception("journal des alertes indisponible : %s %s", alert.tank, alert.cause)
+            new = True
+        if not new:
+            log.debug("alerte rejouée ignorée : %s %s %s", alert.tank, alert.cause, alert.timestamp)
+            return
+        if alert.tank not in self.tanks:
+            log.debug("alerte d'un bassin absent de tanks.yaml : %s", alert.tank)
+            return
+        result = self.alerts.observe(
+            Detection(
+                tank=alert.tank,
+                cause=alert.cause,
+                active=alert.active,
+                at=alert.timestamp,
+                severity=alert.severity,
+                message=alert.message or "",
+                detail=alert.detail,
+                source="edge",
+            )
+        )
+        linked = result[0] if result else self.alerts.current(alert.tank, alert.cause)
+        if linked is not None:
+            alert_id = linked.id
+            self.alerts.writer.submit(
+                f"journal de l'alerte {alert.tank} {alert.cause}",
+                lambda: self.repo.link_alert_event(alert, alert_id),
+            )
+
+    async def handle_command_ack(self, topic: str, payload: bytes | str) -> None:
+        try:
+            ack = parse_command_ack(topic, payload)
+        except MessageError as e:
+            log.warning("réponse de commande ignorée : %s", e)
+            return
+        try:
+            await self.commands.handle_ack(ack)
+        except Exception:
+            log.exception("réponse de commande non traitée : %s", ack.id)
 
     # -- WebSocket ---------------------------------------------------------------------------
 
@@ -299,6 +369,7 @@ class LivePark:
             "type": "snapshot",
             "site": self.site,
             "tanks": [t.to_json() for t in self.tanks.values()],
+            "alerts": [a.to_json() for a in self.alerts.open_alerts()],
         }
 
     def connect(self) -> Client:
@@ -323,3 +394,10 @@ class LivePark:
                 log.warning("client WebSocket trop lent : déconnecté")
                 self._clients.discard(client)
                 client.overflow.set()
+
+
+class _NoPublisher:
+    """Sans broker (tests de l'API) : toute commande échoue à la publication."""
+
+    async def publish(self, topic: str, payload: bytes, qos: int) -> None:
+        raise ConnectionError("aucun broker MQTT")
