@@ -1,11 +1,10 @@
-//! Mesure brute publiée sur `orca/{site}/{tank}/measurement/{quantity}`.
+//! Mesure publiée sur `orca/{site}/{tank}/measurement/{quantity}` (provisoire, contrôleur v0 :
+//! remplacée par le Rapport de bassin, #8).
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Serialize, Serializer};
 
-use crate::acl::Sensor;
-
-/// Une lecture de capteur après l'ACL. `value` vaut `null` si le capteur est en défaut.
+/// Une mesure prétraitée. `value` vaut `null` si la lecture est inutilisable.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Measurement {
     pub sensor: &'static str,
@@ -15,19 +14,9 @@ pub struct Measurement {
     pub timestamp: DateTime<Utc>,
 }
 
-impl Measurement {
-    pub fn new(sensor: &Sensor, raw: u16, timestamp: DateTime<Utc>) -> Self {
-        Self {
-            sensor: sensor.id,
-            value: sensor.convert(raw),
-            unit: sensor.unit,
-            timestamp,
-        }
-    }
-}
-
-pub fn topic(site: &str, tank: &str, sensor: &Sensor) -> String {
-    format!("orca/{site}/{tank}/measurement/{}", sensor.quantity)
+/// Topic de la mesure de température, seule grandeur publiée par le contrôleur v0.
+pub fn topic(site: &str, tank: &str) -> String {
+    format!("orca/{site}/{tank}/measurement/temperature")
 }
 
 fn iso8601<S: Serializer>(t: &DateTime<Utc>, s: S) -> Result<S::Ok, S::Error> {
@@ -37,25 +26,25 @@ fn iso8601<S: Serializer>(t: &DateTime<Utc>, s: S) -> Result<S::Ok, S::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::acl::{S01, SENTINEL};
     use chrono::TimeZone;
     use serde_json::json;
-
-    fn at() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 11, 24, 18, 30, 0).unwrap()
-    }
 
     #[test]
     fn topic_de_temperature() {
         assert_eq!(
-            topic("brest", "b01", &S01),
+            topic("brest", "b01"),
             "orca/brest/b01/measurement/temperature"
         );
     }
 
     #[test]
     fn charge_utile_json() {
-        let m = Measurement::new(&S01, 2412, at());
+        let m = Measurement {
+            sensor: "S01",
+            value: Some(24.12),
+            unit: "°C",
+            timestamp: Utc.with_ymd_and_hms(2026, 11, 24, 18, 30, 0).unwrap(),
+        };
         assert_eq!(
             serde_json::to_value(&m).unwrap(),
             json!({
@@ -65,11 +54,5 @@ mod tests {
                 "timestamp": "2026-11-24T18:30:00.000Z",
             })
         );
-    }
-
-    #[test]
-    fn sentinelle_publiee_en_null() {
-        let m = Measurement::new(&S01, SENTINEL, at());
-        assert_eq!(serde_json::to_value(&m).unwrap()["value"], json!(null));
     }
 }
