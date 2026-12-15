@@ -10,10 +10,12 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 
 import asyncpg
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
 from orca_fog.ingest import run_ingest
+from orca_fog.live import LivePark
+from orca_fog.messages import ReportValidator
 from orca_fog.repository import PgRepository, Repository
 from orca_fog.settings import Settings
 from orca_fog.tanks import load_park
@@ -39,31 +41,44 @@ class TankOut(BaseModel):
 def create_app(settings: Settings | None = None, repository: Repository | None = None) -> FastAPI:
     """Crée l'application.
 
-    Sans `repository`, le démarrage ouvre la base, y charge les bassins et lance l'ingestion
-    MQTT. Les tests passent un `repository` factice : ni base ni broker.
+    Sans `repository`, le démarrage ouvre la base, y charge les bassins, relit le dernier rapport
+    de chacun, puis lance l'ingestion MQTT et la surveillance de présence. Les tests passent un
+    `repository` factice : ni base ni broker, l'état temps réel (`app.state.live`) est piloté à
+    la main.
     """
     settings = settings or Settings.from_env()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        park = load_park(settings.tanks_file)
+        validator = ReportValidator.from_file(settings.report_schema_file)
         if repository is not None:
             app.state.repository = repository
+            app.state.live = LivePark(park, repository, validator)
+            await app.state.live.restore()
             yield
             return
 
         pool = await asyncpg.create_pool(settings.database_url, min_size=1, max_size=5)
         repo = PgRepository(pool)
-        park = load_park(settings.tanks_file)
         await repo.sync_tanks(park)
         log.info("%d bassins chargés depuis %s", len(park.tanks), settings.tanks_file)
+        live = LivePark(park, repo, validator)
+        await live.restore()
         app.state.repository = repo
-        ingest = asyncio.create_task(run_ingest(settings, repo), name="ingest")
+        app.state.live = live
+        tasks = [
+            asyncio.create_task(run_ingest(settings, live), name="ingest"),
+            asyncio.create_task(live.watch_timeouts(), name="presence"),
+        ]
         try:
             yield
         finally:
-            ingest.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await ingest
+            for task in tasks:
+                task.cancel()
+            for task in tasks:
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
             await pool.close()
 
     app = FastAPI(title="ORCA : serveur de parc", version="0.1.0", lifespan=lifespan)
@@ -90,5 +105,39 @@ def create_app(settings: Settings | None = None, repository: Repository | None =
             )
             for t in await repo.latest_by_tank()
         ]
+
+    @app.websocket("/ws")
+    async def realtime(websocket: WebSocket) -> None:
+        """Temps réel : `snapshot` à la connexion, puis `report` et `presence`
+        (docs/contracts/fog-api.md)."""
+        live: LivePark = websocket.app.state.live
+        await websocket.accept()
+        client = live.connect()
+
+        async def send() -> None:
+            while True:
+                await websocket.send_json(await client.queue.get())
+
+        async def receive() -> None:
+            # Le client n'envoie rien d'utile : on lit pour détecter la déconnexion.
+            with contextlib.suppress(WebSocketDisconnect):
+                while True:
+                    await websocket.receive_text()
+
+        tasks = {
+            asyncio.create_task(send()),
+            asyncio.create_task(receive()),
+            asyncio.create_task(client.overflow.wait()),
+        }
+        try:
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            live.disconnect(client)
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            if client.overflow.is_set():
+                with contextlib.suppress(Exception):
+                    await websocket.close(code=1013)
 
     return app
