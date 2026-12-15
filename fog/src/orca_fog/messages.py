@@ -29,6 +29,20 @@ PRESENCE_FILTER = "orca/+/+/presence"
 CLOCK_TOPIC = "orca/sim/clock"
 """Horloge simulée publiée par le simulateur (*retained*)."""
 
+ALERT_FILTER = "orca/+/+/alert/+"
+"""Alertes locales des contrôleurs (F2), criticité en dernier segment."""
+
+COMMAND_ACK_FILTER = "orca/+/+/command/+/ack"
+"""Réponses des contrôleurs aux commandes (F3)."""
+
+SEVERITIES = ("critique", "majeure", "information")
+"""Criticités, de la plus grave à la moins grave."""
+
+ACTUATORS = ("A01", "A02", "A03", "A04", "A05", "A06")
+"""Actionneurs pilotables (docs/contracts/modbus-map.md)."""
+
+COMMAND_RESULTS = ("accepted", "clipped", "refused")
+
 
 class MessageError(ValueError):
     """Message MQTT mal formé : il est journalisé puis ignoré."""
@@ -248,6 +262,108 @@ def parse_clock(payload: bytes | str) -> SimClock:
     if values["factor"] <= 0:
         raise MessageError(f"{CLOCK_TOPIC} : facteur strictement positif attendu")
     return SimClock(**values)
+
+
+# ---------------------------------------------------------------------------------------------
+# Alertes (F2) et réponses aux commandes (F3)
+# ---------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class EdgeAlert:
+    """Alerte locale publiée sur `orca/{site}/{tank}/alert/{severity}`."""
+
+    site: str
+    tank: str
+    severity: str
+    type: str
+    subject: str | None
+    active: bool
+    timestamp: datetime
+    message: str | None
+    detail: dict[str, Any] | None
+
+    @property
+    def cause(self) -> str:
+        """Clé d'anti-répétition : `type` ou `type:subject`."""
+        return self.type if self.subject is None else f"{self.type}:{self.subject}"
+
+
+def parse_alert(topic: str, payload: bytes | str) -> EdgeAlert:
+    parts = topic.split("/")
+    if len(parts) != 5 or parts[0] != "orca" or parts[3] != "alert" or "" in parts:
+        raise MessageError(f"{topic} : orca/{{site}}/{{tank}}/alert/{{severity}} attendu")
+    severity = parts[4]
+    if severity not in SEVERITIES:
+        raise MessageError(f"{topic} : criticité « {severity} » inconnue")
+    data = _json_object(topic, payload)
+    subject = data.get("subject")
+    if subject is not None and (not isinstance(subject, str) or not subject):
+        raise MessageError(f"{topic} : « subject » doit être une chaîne non vide")
+    active = data.get("active", True)
+    if not isinstance(active, bool):
+        raise MessageError(f"{topic} : « active » booléen attendu")
+    message = data.get("message")
+    if message is not None and not isinstance(message, str):
+        raise MessageError(f"{topic} : « message » doit être une chaîne")
+    detail = data.get("detail")
+    if detail is not None and not isinstance(detail, dict):
+        raise MessageError(f"{topic} : « detail » doit être un objet")
+    return EdgeAlert(
+        site=parts[1],
+        tank=parts[2],
+        severity=severity,
+        type=_text(data, "type", topic),
+        subject=subject,
+        active=active,
+        timestamp=_timestamp(data.get("timestamp"), topic),
+        message=message or None,
+        detail=detail,
+    )
+
+
+@dataclass(frozen=True)
+class CommandAck:
+    """Réponse du contrôleur sur `orca/{site}/{tank}/command/{actuator}/ack`."""
+
+    site: str
+    tank: str
+    actuator: str
+    id: str
+    result: str
+    reason: str | None
+    value: bool | float | None
+
+
+def parse_command_ack(topic: str, payload: bytes | str) -> CommandAck:
+    parts = topic.split("/")
+    if (
+        len(parts) != 6
+        or parts[0] != "orca"
+        or parts[3] != "command"
+        or parts[5] != "ack"
+        or "" in parts
+    ):
+        raise MessageError(f"{topic} : orca/{{site}}/{{tank}}/command/{{actuator}}/ack attendu")
+    data = _json_object(topic, payload)
+    result = data.get("result")
+    if result not in COMMAND_RESULTS:
+        raise MessageError(f"{topic} : « result » doit valoir {', '.join(COMMAND_RESULTS)}")
+    reason = data.get("reason")
+    if reason is not None and not isinstance(reason, str):
+        raise MessageError(f"{topic} : « reason » doit être une chaîne")
+    value = data.get("value")
+    if value is not None and not isinstance(value, bool):
+        value = _value(value, topic)
+    return CommandAck(
+        site=parts[1],
+        tank=parts[2],
+        actuator=parts[4],
+        id=_text(data, "id", topic),
+        result=result,
+        reason=reason or None,
+        value=value,
+    )
 
 
 # ---------------------------------------------------------------------------------------------
