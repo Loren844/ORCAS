@@ -1,5 +1,17 @@
+/*
+ * Charte visuelle ORCA.
+ *
+ * - États du bassin : vert (nominal), jaune (surveillance), orange (alerte), rouge (critique),
+ *   gris (hors ligne ou inconnu). La couleur ne porte jamais seule l'information : un libellé
+ *   l'accompagne toujours.
+ * - Qualité d'une mesure : valide sans marque, suspecte en ambre avec ⚠, interpolée en bleu et
+ *   en italique, invalide en rouge, affichée comme « Valeur manquante ».
+ * - Typographie : police système, chiffres à chasse fixe pour aligner les valeurs.
+ */
+
 :root {
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 15px;
   line-height: 1.5;
   color-scheme: light dark;
   --bg: #f6f7f9;
@@ -10,6 +22,26 @@
   --accent: #0b6bcb;
   --fault: #b42318;
   --banner: #fdecea;
+
+  /* États du bassin : texte / fond. */
+  --nominal: #067647;
+  --nominal-bg: #dcfae6;
+  --surveillance: #8a6100;
+  --surveillance-bg: #fef7c3;
+  --alerte: #b54708;
+  --alerte-bg: #fdead7;
+  --critique: #b42318;
+  --critique-bg: #fee4e2;
+  --offline: #475467;
+  --offline-bg: #eaecf0;
+
+  /* Qualité de la mesure. */
+  --suspecte: #b54708;
+  --suspecte-bg: #fef0c7;
+  --interpolee: #175cd3;
+  --interpolee-bg: #d1e9ff;
+  --invalide: #b42318;
+  --invalide-bg: #fee4e2;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -22,6 +54,24 @@
     --accent: #5aa7f0;
     --fault: #f97066;
     --banner: #3b1d1b;
+
+    --nominal: #47cd89;
+    --nominal-bg: #053321;
+    --surveillance: #fde272;
+    --surveillance-bg: #3d3207;
+    --alerte: #fdb022;
+    --alerte-bg: #4e1d09;
+    --critique: #f97066;
+    --critique-bg: #55160c;
+    --offline: #cfd4dc;
+    --offline-bg: #2e353d;
+
+    --suspecte: #fdb022;
+    --suspecte-bg: #4e2d09;
+    --interpolee: #84caff;
+    --interpolee-bg: #102a56;
+    --invalide: #f97066;
+    --invalide-bg: #55160c;
   }
 }
 
@@ -33,6 +83,16 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 1.6rem;
+}
+
+h2 {
+  margin: 24px 0 8px;
+  font-size: 1.15rem;
 }
 
 a {
@@ -68,6 +128,30 @@ a {
   font-weight: 600;
 }
 
+.connection {
+  margin-left: auto;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.connection::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--offline);
+}
+
+.connection-open::before {
+  background: var(--nominal);
+}
+
+.connection-closed::before {
+  background: var(--critique);
+}
+
 main {
   max-width: 1100px;
   margin: 0 auto;
@@ -85,9 +169,126 @@ main {
   color: var(--fault);
 }
 
+.banner.warning {
+  background: var(--suspecte-bg);
+  color: var(--suspecte);
+}
+
+/* Badges : états, qualité, équipements. */
+
+.badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--offline-bg);
+  color: var(--offline);
+}
+
+.state-nominal {
+  background: var(--nominal-bg);
+  color: var(--nominal);
+}
+
+.state-surveillance {
+  background: var(--surveillance-bg);
+  color: var(--surveillance);
+}
+
+.state-alerte {
+  background: var(--alerte-bg);
+  color: var(--alerte);
+}
+
+.state-critique {
+  background: var(--critique-bg);
+  color: var(--critique);
+}
+
+.badge.degraded {
+  align-self: flex-start;
+  border: 1px dashed var(--alerte);
+  background: transparent;
+  color: var(--alerte);
+}
+
+.badge.quality-valide {
+  background: var(--nominal-bg);
+  color: var(--nominal);
+}
+
+.badge.quality-suspecte,
+.badge.device-suspect {
+  background: var(--suspecte-bg);
+  color: var(--suspecte);
+}
+
+.badge.quality-interpolee,
+.badge.device-maintenance {
+  background: var(--interpolee-bg);
+  color: var(--interpolee);
+}
+
+.badge.quality-invalide,
+.badge.device-defaillant {
+  background: var(--invalide-bg);
+  color: var(--invalide);
+}
+
+/* Présence du contrôleur. */
+
+.presence {
+  font-size: 0.85rem;
+}
+
+.presence.online {
+  color: var(--nominal);
+}
+
+.presence.offline {
+  color: var(--critique);
+  font-weight: 600;
+}
+
+.presence.unknown {
+  color: var(--muted);
+}
+
+/* Valeurs mesurées. */
+
+.measure {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.measure .unit {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.measure.quality-suspecte {
+  color: var(--suspecte);
+}
+
+.measure.quality-interpolee {
+  color: var(--interpolee);
+  font-style: italic;
+}
+
+.measure.missing {
+  color: var(--invalide);
+  font-weight: 600;
+  font-style: italic;
+}
+
+/* Vue parc. */
+
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
   gap: 16px;
   padding: 0;
   list-style: none;
@@ -97,8 +298,10 @@ main {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  height: 100%;
   padding: 16px;
   border: 1px solid var(--border);
+  border-left: 6px solid var(--offline);
   border-radius: 8px;
   background: var(--surface);
   color: inherit;
@@ -109,28 +312,132 @@ main {
   border-color: var(--accent);
 }
 
+.card.level-nominal {
+  border-left-color: var(--nominal);
+}
+
+.card.level-surveillance {
+  border-left-color: var(--surveillance);
+}
+
+.card.level-alerte {
+  border-left-color: var(--alerte);
+}
+
+.card.level-critique {
+  border-left-color: var(--critique);
+}
+
+.card.level-offline {
+  opacity: 0.75;
+}
+
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
 .card-title {
   font-weight: 600;
+  font-size: 1.05rem;
 }
 
-.value {
-  margin-top: 8px;
-  font-size: 1.6rem;
-  font-variant-numeric: tabular-nums;
+.key-values {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  margin: 8px 0 4px;
 }
 
-.value small {
-  display: block;
+.key-value {
+  display: contents;
+}
+
+.key-value dt {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.key-value dd {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 2px 6px;
+  margin: 0;
+  text-align: right;
+}
+
+/* Vue bassin. */
+
+.tank-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.tank-header h1 {
+  margin: 0;
+}
+
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.measures {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.measures th,
+.measures td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.measures thead th {
   font-size: 0.8rem;
+  font-weight: 600;
   color: var(--muted);
 }
 
-.value.fault {
-  font-size: 1.1rem;
-  color: var(--fault);
+.measures tbody tr:last-child th,
+.measures tbody tr:last-child td {
+  border-bottom: none;
 }
 
-.value.empty {
-  font-size: 1.1rem;
-  color: var(--muted);
+.measures .num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.measures tr.row-suspecte {
+  background: color-mix(in srgb, var(--suspecte-bg) 45%, transparent);
+}
+
+.measures tr.row-invalide {
+  background: color-mix(in srgb, var(--invalide-bg) 45%, transparent);
+}
+
+.measures .reason {
+  font-size: 0.9rem;
+}
+
+.rejected {
+  color: var(--invalide);
+}
+
+.diagnostics {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
 }
