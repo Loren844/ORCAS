@@ -46,6 +46,40 @@ docker exec orca-timescaledb psql -U orca -c \
    FROM tank_report ORDER BY received_at DESC LIMIT 10"
 ```
 
+## Alertes et commandes (issue #15)
+
+- moteur d'alertes ([alerts.py](src/orca_fog/alerts.py)) : une alerte par **cause** et par
+  bassin tant qu'elle n'est pas close (index unique partiel en base) ; confirmation avant
+  ouverture, ré-émission au plus toutes les 15 min simulées, aggravation émise tout de suite
+  (EX-A06) ; cycle `OUVERTE` → `ACQUITTEE` → `CLOSE`, close quand la cause a disparu et que
+  l'alerte est acquittée ;
+- causes : alertes de l'edge sur `orca/+/+/alert/+` (journalisées sans doublon dans
+  `alert_event`), qualité `INVALIDE` / `SUSPECTE` d'une grandeur sur 2 rapports consécutifs,
+  contrôleur `HORS LIGNE`. Les franchissements de seuil viennent de l'edge (#12) : le fog ne les
+  recalcule pas ;
+- commandes ([commands.py](src/orca_fog/commands.py)) : `POST /tanks/{tank}/commands` publie en
+  QoS 2 sur `command/{actuator}` avec un identifiant, `issued_at` (temps simulé) et `ttl` ; la
+  réponse de l'edge (`command/+/ack`) ou l'expiration met la commande à jour ;
+- API : `GET /alerts`, `POST /alerts/{id}/ack`, `POST|GET /tanks/{tank}/commands`,
+  `GET /commands/{id}` ; WebSocket : messages `alert` et `command`, alertes non closes dans le
+  `snapshot` ([contrat](../docs/contracts/fog-api.md)).
+
+Envoyer une commande et simuler la réponse de l'edge :
+
+```bash
+curl -X POST localhost:8000/tanks/a1/commands -H 'Content-Type: application/json' \
+  -d '{"actuator":"A01","mode":"MANUEL","value":27.0,"requested_by":"tech"}'
+docker exec orca-mosquitto mosquitto_pub -q 2 -t orca/parc-nice/a1/command/A01/ack \
+  -m '{"id":"<id renvoyé>","result":"clipped","reason":"rampe","value":26.5}'
+```
+
+Publier une alerte comme le fera l'edge :
+
+```bash
+docker exec orca-mosquitto mosquitto_pub -q 1 -t orca/parc-nice/a1/alert/critique \
+  -m '{"type":"threshold","subject":"temperature_c","timestamp":"2026-12-01T13:20:00Z"}'
+```
+
 ## Lancement
 
 Avec Docker, depuis la racine du dépôt (le service attend la migration de la base) :
