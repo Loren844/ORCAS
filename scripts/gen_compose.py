@@ -136,6 +136,9 @@ def build_services(tanks_cfg: dict[str, Any], profile_ids: set[str]) -> dict[str
         "image": "orca/simulator:dev",
         "container_name": "orca-simulator",
         "restart": "unless-stopped",
+        # root : accès à la socket Docker pour couper le réseau d'un edge (INC-07).
+        # Voir docs/adr/coupure-reseau-par-le-reseau-docker.md.
+        "user": "root",
         "environment": {
             "ORCA_SIM_TANKS_FILE": "/config/tanks.yaml",
             "ORCA_SIM_HOST": "0.0.0.0",
@@ -145,8 +148,15 @@ def build_services(tanks_cfg: dict[str, Any], profile_ids: set[str]) -> dict[str
             "ORCA_SIM_MQTT_HOST": "mosquitto",
             "ORCA_SIM_MQTT_PORT": str(MQTT_PORT),
             "ORCA_SIM_LOG_LEVEL": "${ORCA_SIM_LOG_LEVEL:-INFO}",
+            "ORCA_SIM_API_PORT": "8100",
+            "ORCA_SIM_SITE_NETWORK": "orca_net",
         },
-        "volumes": ["./config/tanks.yaml:/config/tanks.yaml:ro"],
+        # API d'incidents, appelée par la console de l'interface : hôte local seulement.
+        "ports": ["127.0.0.1:${ORCA_SIM_API_PORT:-8100}:8100"],
+        "volumes": [
+            "./config/tanks.yaml:/config/tanks.yaml:ro",
+            "/var/run/docker.sock:/var/run/docker.sock",
+        ],
         "depends_on": {"mosquitto": {"condition": "service_healthy"}},
         "networks": {
             # field_net : un alias par bassin, comme autant d'équipements Modbus distincts.
