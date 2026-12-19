@@ -1,10 +1,10 @@
-"""Carte Modbus d'un bassin, d'après `docs/contracts/modbus-map.md` (version 1)."""
+"""Carte Modbus d'un bassin, d'après `docs/contracts/modbus-map.md` (version 2)."""
 
 from __future__ import annotations
 
 from enum import IntEnum
 
-MODBUS_MAP_VERSION = 1
+MODBUS_MAP_VERSION = 2
 UNIT_ID = 1
 BASE_PORT = 5020
 """Port du bassin d'index i (ordre de `config/tanks.yaml`) : `BASE_PORT + i`."""
@@ -39,6 +39,9 @@ class Coil(IntEnum):
     A04_PUMP = 3
     A05_PH_INJECTOR = 4
     A06_LIGHT = 5
+    S08_TRIGGER = 6
+    """Mesure d'ammoniaque à la demande : écrire 1 déclenche une mesure de S08 au pas suivant,
+    puis le simulateur remet le *coil* à 0."""
 
 
 INPUT_REGISTER_COUNT = len(InputRegister)

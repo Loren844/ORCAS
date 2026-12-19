@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pymodbus.constants import ExcCodes
 from pymodbus.datastore import (
     ModbusDeviceContext,
     ModbusSequentialDataBlock,
@@ -16,6 +17,22 @@ _FC_READ_COILS = 1
 _FC_READ_INPUT_REGISTERS = 4
 
 
+class _DeviceContext(ModbusDeviceContext):
+    """Registres d'un bassin dont certains capteurs peuvent être muets (INC-03)."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.muted: set[int] = set()
+
+    async def async_getValues(self, func_code: int, address: int, count: int = 1):
+        if func_code == _FC_READ_INPUT_REGISTERS and any(
+            address <= a < address + count for a in self.muted
+        ):
+            # La passerelle ne reçoit pas de réponse de la sonde : exception Modbus 0x0B.
+            return ExcCodes.GATEWAY_NO_RESPONSE
+        return await super().async_getValues(func_code, address, count)
+
+
 class TankRegisters:
     """Les registres Modbus d'un bassin, vus du simulateur.
 
@@ -25,7 +42,7 @@ class TankRegisters:
 
     def __init__(self) -> None:
         # Le datastore décale les adresses de 1 : un bloc commençant à 1 expose l'adresse 0.
-        self.device = ModbusDeviceContext(
+        self.device = _DeviceContext(
             di=ModbusSequentialDataBlock(1, [False] * COIL_COUNT),
             co=ModbusSequentialDataBlock(1, [False] * COIL_COUNT),
             hr=ModbusSequentialDataBlock(1, [0] * INPUT_REGISTER_COUNT),
@@ -38,6 +55,13 @@ class TankRegisters:
 
     def get_input(self, register: InputRegister) -> int:
         return self.device.getValues(_FC_READ_INPUT_REGISTERS, int(register), 1)[0]
+
+    def mute(self, register: InputRegister, muted: bool = True) -> None:
+        """Sonde muette : toute lecture de ce registre répond par une exception Modbus."""
+        if muted:
+            self.device.muted.add(int(register))
+        else:
+            self.device.muted.discard(int(register))
 
     def get_coil(self, coil: Coil) -> bool:
         return bool(self.device.getValues(_FC_READ_COILS, int(coil), 1)[0])
