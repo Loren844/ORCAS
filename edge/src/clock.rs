@@ -1,6 +1,6 @@
 //! P5 : horloge simulée et horodatage à la source.
 //!
-//! Le simulateur publie sur `orca/sim/clock` (QoS 1, *retained*) une référence
+//! Le simulateur publie sur `orca/sim/clock/{tank}` (QoS 1, *retained*) une référence
 //! `{"real_epoch", "sim_epoch", "factor"}` : `sim_now = sim_epoch + (real_now − real_epoch) × factor`.
 //!
 //! À la réception d'une référence, le contrôleur calcule une seule fois le temps simulé de cet
@@ -16,7 +16,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::Deserialize;
 use thiserror::Error;
 
+/// Horloge du parc ; chaque contrôleur écoute celle de son bassin, `orca/sim/clock/{tank}`, que
+/// l'API d'incidents du simulateur peut décaler ou couper pour ce seul bassin.
 pub const CLOCK_TOPIC: &str = "orca/sim/clock";
+
+/// Topic de l'horloge d'un bassin.
+pub fn clock_topic(tank: &str) -> String {
+    format!("{CLOCK_TOPIC}/{tank}")
+}
 
 /// Référence d'horloge publiée par le simulateur. Époques en secondes Unix (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -153,6 +160,11 @@ impl SimClock {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn horloge_propre_a_chaque_bassin() {
+        assert_eq!(clock_topic("a1"), "orca/sim/clock/a1");
+    }
+
     use super::*;
 
     const T0: f64 = 1_764_590_400.0;
