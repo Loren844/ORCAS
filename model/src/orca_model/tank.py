@@ -8,8 +8,8 @@ actionneurs constants (voir `relax`) :
   l'aérateur A03, plus la photosynthèse sous l'éclairage A06, moins la respiration ;
 - pH : baisse lente (respiration, nitrification), remontée sous l'éclairage, et doses de
   l'injecteur A05 qui se mélangent en quelques dizaines de minutes ;
-- ammoniaque : production continue par les animaux, éliminée par le filtre biologique tant que
-  l'eau y circule ;
+- ammoniaque : production continue par les animaux, plus la nourriture d'un repas qui se
+  décompose en quelques heures, éliminée par le filtre biologique tant que l'eau y circule ;
 - salinité : lente concentration par évaporation ;
 - réactif pH : consommé par chaque dose.
 
@@ -119,6 +119,11 @@ class TankParams:
 
     nh3_production_mg_l_h: float = 0.002
     nh3_k_biofilter_per_h: float = 0.4
+    food_release_per_h: float = 0.5
+    """Décomposition de la nourriture d'un repas en ammoniaque : avec le filtre biologique, le pic
+    d'ammoniaque arrive 2 à 3 h après le nourrissage."""
+    feed_nh3_mg_l: float = 0.06
+    """Ammoniaque que libère, au total, la nourriture d'un repas."""
     evaporation_per_day: float = 0.002
     """Concentration relative de la salinité par jour, faute d'appoint en eau douce."""
 
@@ -152,6 +157,8 @@ class TankState:
     """Part des doses de correcteur pH pas encore mélangée à l'eau."""
     pump_primed: bool = True
     """Pompe amorcée : désamorcée, elle tourne sans faire circuler l'eau (INC-06)."""
+    food_mg_l: float = 0.0
+    """Nourriture pas encore décomposée, en équivalent ammoniaque."""
 
 
 def sample_params(
@@ -277,6 +284,15 @@ def dose_ph(params: TankParams, state: TankState) -> TankState:
     )
 
 
+def feed(params: TankParams, state: TankState, amount_mg_l: float | None = None) -> TankState:
+    """Un nourrissage : nourriture qui se décomposera en `amount_mg_l` d'ammoniaque (un repas
+    standard par défaut)."""
+    amount = params.feed_nh3_mg_l if amount_mg_l is None else amount_mg_l
+    if amount < 0:
+        raise ValueError("la quantité de nourriture ne peut pas être négative")
+    return replace(state, food_mg_l=state.food_mg_l + amount)
+
+
 def step(params: TankParams, state: TankState, actuators: Actuators, dt_s: float) -> TankState:
     """État du bassin après `dt_s` secondes, actionneurs constants sur le pas."""
     if dt_s < 0:
@@ -299,10 +315,18 @@ def step(params: TankParams, state: TankState, actuators: Actuators, dt_s: float
     ph_rate = params.ph_drift_per_h + params.ph_photosynthesis_per_h * actuators.light
     ph = min(14.0, max(0.0, state.ph + ph_rate * dt_h + mixed))
 
+    # Nourriture décomposée pendant le pas, ajoutée au début du pas : le pas simulé (au plus
+    # quelques minutes) est court devant la constante de décomposition (2 h).
+    released = state.food_mg_l * (1.0 - math.exp(-params.food_release_per_h * dt_h))
     k_bio = params.nh3_k_biofilter_per_h * circulating(state, actuators)
     nh3_mg_l = max(
         0.0,
-        relax(state.nh3_mg_l, params.nh3_production_mg_l_h / HOUR_S, k_bio / HOUR_S, dt_s),
+        relax(
+            state.nh3_mg_l + released,
+            params.nh3_production_mg_l_h / HOUR_S,
+            k_bio / HOUR_S,
+            dt_s,
+        ),
     )
 
     salinity_ppt = state.salinity_ppt * math.exp(params.evaporation_per_day * dt_h / 24.0)
@@ -315,4 +339,5 @@ def step(params: TankParams, state: TankState, actuators: Actuators, dt_s: float
         ph_unmixed=state.ph_unmixed - mixed,
         salinity_ppt=salinity_ppt,
         nh3_mg_l=nh3_mg_l,
+        food_mg_l=state.food_mg_l - released,
     )
