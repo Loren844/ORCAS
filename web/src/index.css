@@ -441,3 +441,248 @@ main {
   padding: 0;
   list-style: none;
 }
+
+/* Formulaires et boutons. */
+
+button,
+.button {
+  display: inline-block;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled),
+.button:hover {
+  border-color: var(--accent);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}
+
+button.danger {
+  border-color: var(--critique);
+  color: var(--critique);
+}
+
+button.secondary {
+  color: var(--muted);
+}
+
+input,
+select {
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.error {
+  color: var(--fault);
+  font-size: 0.85rem;
+}
+
+.ok {
+  color: var(--nominal);
+}
+
+.page-header,
+.section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.operator {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.filters,
+.console-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin: 12px 0;
+}
+
+.segmented {
+  display: inline-flex;
+}
+
+.segmented button {
+  border-radius: 0;
+}
+
+.segmented button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.segmented button:last-child {
+  border-radius: 0 6px 6px 0;
+}
+
+.segmented button[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+/* Alertes. */
+
+.badge.severity-critique,
+.count.severity-critique {
+  background: var(--critique-bg);
+  color: var(--critique);
+}
+
+.badge.severity-majeure,
+.count.severity-majeure {
+  background: var(--alerte-bg);
+  color: var(--alerte);
+}
+
+.badge.severity-information {
+  background: var(--interpolee-bg);
+  color: var(--interpolee);
+}
+
+.badge.alert-open {
+  border: 1px solid currentColor;
+  background: transparent;
+  color: var(--critique);
+}
+
+.badge.alert-acked {
+  background: var(--offline-bg);
+  color: var(--offline);
+}
+
+.badge.resolved {
+  background: var(--nominal-bg);
+  color: var(--nominal);
+}
+
+.count {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.alerts tr.severity-critique th,
+.alerts tr.severity-critique td:first-child {
+  box-shadow: inset 4px 0 0 var(--critique);
+}
+
+/* Commandes. */
+
+.actuators .controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+form.inline {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.badge.command-pending {
+  background: var(--surveillance-bg);
+  color: var(--surveillance);
+}
+
+.badge.command-accepted {
+  background: var(--nominal-bg);
+  color: var(--nominal);
+}
+
+.badge.command-clipped {
+  background: var(--alerte-bg);
+  color: var(--alerte);
+}
+
+.badge.command-refused,
+.badge.command-failed,
+.badge.command-expired {
+  background: var(--critique-bg);
+  color: var(--critique);
+}
+
+/* Console d'incidents. */
+
+.scenarios {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.scenarios li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.scenarios li.active {
+  border-color: var(--critique);
+  background: var(--critique-bg);
+}
+
+.console-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.panel h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.fault-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fault-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}

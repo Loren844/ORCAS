@@ -1,4 +1,5 @@
 import { NavLink, Route, Routes } from 'react-router-dom'
+import AlertesPage from './pages/AlertesPage.tsx'
 import BassinPage from './pages/BassinPage.tsx'
 import ConsolePage from './pages/ConsolePage.tsx'
 import HistoriquePage from './pages/HistoriquePage.tsx'
@@ -14,7 +15,9 @@ const CONNECTION_LABELS = {
 
 export default function App() {
   // Abonnement au niveau de l'application : la connexion temps réel survit aux changements de page.
-  const { connection, site } = useParc()
+  const { connection, site, alerts } = useParc()
+  const toAck = alerts.filter((a) => a.status === 'OUVERTE')
+  const critical = toAck.some((a) => a.severity === 'critique')
   return (
     <>
       <header className="topbar">
@@ -23,6 +26,17 @@ export default function App() {
         <nav>
           <NavLink to="/" end>
             Parc
+          </NavLink>
+          <NavLink to="/alertes">
+            Alertes
+            {toAck.length > 0 && (
+              <span
+                className={`count ${critical ? 'severity-critique' : 'severity-majeure'}`}
+                title={`${toAck.length} alerte(s) à acquitter`}
+              >
+                {toAck.length}
+              </span>
+            )}
           </NavLink>
           <NavLink to="/historique">Historique</NavLink>
           <NavLink to="/console">Console d’incidents</NavLink>
@@ -35,6 +49,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<ParcPage />} />
           <Route path="/bassins/:tankId" element={<BassinPage />} />
+          <Route path="/alertes" element={<AlertesPage />} />
           <Route path="/historique" element={<HistoriquePage />} />
           <Route path="/console" element={<ConsolePage />} />
           <Route path="*" element={<NotFoundPage />} />
