@@ -17,5 +17,5 @@ RUN pip install ./model ./simulator
 RUN useradd --system --uid 1000 orca
 USER orca
 
-EXPOSE 5020
+EXPOSE 5020 8100
 ENTRYPOINT ["orca-simulator"]

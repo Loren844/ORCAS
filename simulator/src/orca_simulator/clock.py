@@ -7,6 +7,10 @@ Le simulateur publie sur `orca/sim/clock` (QoS 1, *retained*) :
 Époques en secondes Unix (UTC). Chaque composant calcule
 `sim_now = sim_epoch + (real_now − real_epoch) × factor`. Un changement de facteur publie une
 nouvelle référence, prise à l'instant du changement, pour que le temps simulé reste continu.
+
+La même référence est publiée pour chaque bassin sur `orca/sim/clock/{tank}`, que son contrôleur
+écoute : l'API d'incidents peut ainsi décaler l'horloge d'un seul bassin, ou ne plus la lui
+publier (défaut d'horloge). Le serveur de parc écoute `orca/sim/clock`, toujours juste.
 """
 
 from __future__ import annotations
@@ -14,8 +18,10 @@ from __future__ import annotations
 import json
 import logging
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from typing import Literal
 
 import paho.mqtt.client as mqtt
 
@@ -62,6 +68,44 @@ class SimClock:
         )
 
 
+def tank_clock_topic(tank: str) -> str:
+    return f"{CLOCK_TOPIC}/{tank}"
+
+
+@dataclass(frozen=True)
+class ClockFault:
+    """Défaut d'horloge d'un bassin : référence décalée, ou plus aucune référence publiée."""
+
+    type: Literal["offset", "silent"]
+    offset_s: float = 0.0
+
+    def to_json(self) -> dict[str, object]:
+        if self.type == "offset":
+            return {"type": "offset", "offset_s": self.offset_s}
+        return {"type": "silent"}
+
+
+def clock_messages(
+    clock: SimClock, tanks: Iterable[str], faults: dict[str, ClockFault]
+) -> list[tuple[str, str]]:
+    """Messages *retained* à publier : l'horloge du parc, puis celle de chaque bassin.
+
+    Une charge vide efface le message *retained* : un contrôleur à l'horloge muette qui
+    redémarre ne reçoit plus aucune référence.
+    """
+    messages = [(CLOCK_TOPIC, clock.payload())]
+    for tank in tanks:
+        fault = faults.get(tank)
+        if fault is None:
+            payload = clock.payload()
+        elif fault.type == "offset":
+            payload = replace(clock, sim_epoch=clock.sim_epoch + fault.offset_s).payload()
+        else:
+            payload = ""
+        messages.append((tank_clock_topic(tank), payload))
+    return messages
+
+
 def iso_utc(epoch_s: float) -> str:
     return datetime.fromtimestamp(epoch_s, UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
@@ -69,8 +113,10 @@ def iso_utc(epoch_s: float) -> str:
 class ClockPublisher:
     """Publie l'horloge sur MQTT, et la republie à chaque (re)connexion au broker."""
 
-    def __init__(self, host: str, port: int, clock: SimClock) -> None:
+    def __init__(self, host: str, port: int, clock: SimClock, tanks: Iterable[str] = ()) -> None:
         self.clock = clock
+        self.tanks = list(tanks)
+        self.faults: dict[str, ClockFault] = {}
         self.client = mqtt.Client(
             mqtt.CallbackAPIVersion.VERSION2, client_id="orca-simulator-clock"
         )
@@ -89,7 +135,8 @@ class ClockPublisher:
     def publish(self, clock: SimClock | None = None) -> None:
         if clock is not None:
             self.clock = clock
-        self.client.publish(CLOCK_TOPIC, self.clock.payload(), qos=1, retain=True)
+        for topic, payload in clock_messages(self.clock, self.tanks, self.faults):
+            self.client.publish(topic, payload, qos=1, retain=True)
 
     def close(self) -> None:
         self.client.loop_stop()

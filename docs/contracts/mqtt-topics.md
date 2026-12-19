@@ -14,7 +14,8 @@ en temps simulé, ISO 8601 UTC.
 | `orca/{site}/{tank}/command/{actuator}/ack` | edge → fog | 2 | non | F3 | `{"id", "result": "accepted\|clipped\|refused", "reason", "value"}` |
 | `orca/{site}/{tank}/config` | fog → edge | 1 | **oui** | F4 | Configuration versionnée (seuils, paramètres du modèle local) |
 | `orca/{site}/{tank}/maintenance` | fog → edge | 1 | **oui** | F13 | Équipements déclarés en maintenance |
-| `orca/sim/clock` | simulator → tous | 1 | **oui** | — | `{"real_epoch", "sim_epoch", "factor"}` |
+| `orca/sim/clock` | simulator → fog, web | 1 | **oui** | — | `{"real_epoch", "sim_epoch", "factor"}` |
+| `orca/sim/clock/{tank}` | simulator → edge | 1 | **oui** | — | Même référence, pour le seul contrôleur du bassin ; décalée ou effacée (charge vide) par un défaut d'horloge de l'API d'incidents |
 
 Un seul *topic* de données : `report`. Les extraits `status` et `measurement/{quantity}` ne sont pas
 publiés, pour qu'aucune copie partielle ne se désynchronise du rapport. `presence` et `alert`

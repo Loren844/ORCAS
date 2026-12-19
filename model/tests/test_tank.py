@@ -10,6 +10,7 @@ from orca_model.tank import (
     Actuators,
     TankParams,
     dose_ph,
+    feed,
     flow_l_min,
     initial_state,
     nh3_equilibrium_mg_l,
@@ -213,3 +214,46 @@ def test_parametres_invalides_refuses():
         TankParams(volume_l=0.0)
     with pytest.raises(ValueError):
         TankParams(heater_power_w=-1.0)
+
+
+def nh3_peak_after_feeding(params, state, dt_s=60.0):
+    """Heure et hauteur du pic d'ammoniaque après un repas, pompe en marche."""
+    state = feed(params, state)
+    best = (0.0, state.nh3_mg_l)
+    for i in range(1, int(8 * HOUR / dt_s)):
+        state = step(params, state, DEFAULT_ACTUATORS, dt_s)
+        if state.nh3_mg_l > best[1]:
+            best = (i * dt_s / HOUR, state.nh3_mg_l)
+    return best
+
+
+@pytest.mark.parametrize("profile", ["A", "B", "C"])
+@pytest.mark.parametrize("seed", range(5))
+def test_pic_d_ammoniaque_2_a_3_h_apres_le_nourrissage(profile, seed):
+    params = sample_params(PROFILES[profile], random.Random(seed))
+    state = initial_state(PROFILES[profile], params)
+    hour, peak = nh3_peak_after_feeding(params, state)
+    assert 2.0 <= hour <= 3.0
+    # Le pic dépasse le seuil d'alerte du profil A (0,02 mg/L) sans atteindre le critique.
+    assert 0.02 < peak < 0.05
+
+
+def test_nourriture_entierement_decomposee():
+    state = feed(PARAMS, reef())
+    for _ in range(48):
+        state = step(PARAMS, state, DEFAULT_ACTUATORS, HOUR)
+    assert state.food_mg_l < 1e-6
+    assert state.nh3_mg_l == pytest.approx(nh3_equilibrium_mg_l(PARAMS), rel=1e-3)
+
+
+def test_sans_circulation_l_ammoniaque_du_repas_s_accumule():
+    state = feed(PARAMS, reef())
+    still = Actuators(aerator=True, pump=False)
+    for _ in range(6):
+        state = step(PARAMS, state, still, HOUR)
+    assert state.nh3_mg_l > reef().nh3_mg_l + 0.9 * PARAMS.feed_nh3_mg_l
+
+
+def test_nourrissage_negatif_refuse():
+    with pytest.raises(ValueError):
+        feed(PARAMS, reef(), -1.0)
