@@ -1,4 +1,6 @@
 import { Link, useParams } from 'react-router-dom'
+import { AlertTable } from '../alerts.tsx'
+import { ActuatorPanel } from '../commands.tsx'
 import {
   AggregateValue,
   ConnectionBanner,
@@ -46,6 +48,7 @@ export default function BassinPage() {
 
 function TankDetail({ tank }: { tank: TankState }) {
   const report = tank.report
+  const alerts = useParc().alerts.filter((a) => a.tank === tank.id)
   return (
     <>
       <header className="tank-header">
@@ -58,11 +61,14 @@ function TankDetail({ tank }: { tank: TankState }) {
         {tank.id} · profil {tank.profile} {PROFILES[tank.profile] ?? ''} ·{' '}
         <PresenceText presence={tank.presence} />
       </p>
+      <h2>Alertes en cours</h2>
+      <AlertTable alerts={alerts} showTank={false} />
       {report ? (
         <ReportDetail report={report} receivedAt={tank.received_at} />
       ) : (
         <p className="measure missing">Aucun rapport reçu pour ce bassin.</p>
       )}
+      <ActuatorPanel tank={tank.id} />
     </>
   )
 }
