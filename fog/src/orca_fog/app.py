@@ -5,11 +5,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
 
+import anyio
 import asyncpg
+from anyio.abc import TaskGroup
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
@@ -124,20 +126,21 @@ def create_app(settings: Settings | None = None, repository: Repository | None =
                 while True:
                     await websocket.receive_text()
 
-        tasks = {
-            asyncio.create_task(send()),
-            asyncio.create_task(receive()),
-            asyncio.create_task(client.overflow.wait()),
-        }
+        async def first_of(job: Callable[[], Awaitable[object]], group: TaskGroup) -> None:
+            await job()
+            group.cancel_scope.cancel()
+
+        # Groupe anyio plutôt que des tâches asyncio nues : l'annulation venue du serveur
+        # (déconnexion, arrêt) traverse alors proprement le gestionnaire, sans être
+        # redélivrée pendant le nettoyage.
         try:
-            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            async with anyio.create_task_group() as group:
+                for job in (send, receive, client.overflow.wait):
+                    group.start_soon(first_of, job, group)
         finally:
             live.disconnect(client)
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
-            if client.overflow.is_set():
-                with contextlib.suppress(Exception):
-                    await websocket.close(code=1013)
+        if client.overflow.is_set():
+            with contextlib.suppress(Exception):
+                await websocket.close(code=1013)
 
     return app

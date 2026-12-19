@@ -27,7 +27,7 @@ use tracing_subscriber::EnvFilter;
 
 use crate::acl::SENSORS;
 use crate::aggregate::{Aggregator, Window};
-use crate::clock::{CLOCK_TOPIC, ClockRef, SimClock, wall_now};
+use crate::clock::{ClockRef, SimClock, clock_topic, wall_now};
 use crate::config::Config;
 use crate::modbus::ModbusClient;
 use crate::pipeline::{Pipeline, Reading, Sample};
@@ -264,6 +264,7 @@ fn connect_mqtt(config: &Config, clock_tx: watch::Sender<ClockUpdate>) -> AsyncC
     let mut options = MqttOptions::new(client_id, &config.mqtt_host, config.mqtt_port);
     options.set_keep_alive(Duration::from_secs(30));
     let presence = presence_topic(&config.site, &config.tank);
+    let clock = clock_topic(&config.tank);
     options.set_last_will(LastWill::new(
         &presence,
         presence_payload(false),
@@ -279,7 +280,7 @@ fn connect_mqtt(config: &Config, clock_tx: watch::Sender<ClockUpdate>) -> AsyncC
             match eventloop.poll().await {
                 Ok(Event::Incoming(Packet::ConnAck(_))) => {
                     tracing::info!(%broker, "connecté au broker MQTT");
-                    if let Err(e) = subscriber.try_subscribe(CLOCK_TOPIC, QoS::AtLeastOnce) {
+                    if let Err(e) = subscriber.try_subscribe(&clock, QoS::AtLeastOnce) {
                         tracing::warn!(error = %e, "abonnement à l'horloge impossible");
                     }
                     let online = presence_payload(true);
@@ -289,7 +290,13 @@ fn connect_mqtt(config: &Config, clock_tx: watch::Sender<ClockUpdate>) -> AsyncC
                         tracing::warn!(error = %e, "présence non publiée");
                     }
                 }
-                Ok(Event::Incoming(Packet::Publish(p))) if p.topic == CLOCK_TOPIC => {
+                Ok(Event::Incoming(Packet::Publish(p)))
+                    if p.topic == clock && p.payload.is_empty() =>
+                {
+                    // Référence retirée (défaut d'horloge) : on garde la dernière reçue.
+                    tracing::warn!(topic = %clock, "horloge simulée retirée");
+                }
+                Ok(Event::Incoming(Packet::Publish(p))) if p.topic == clock => {
                     let received = Instant::now();
                     match ClockRef::parse(&p.payload) {
                         Ok(r) => {
