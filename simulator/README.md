@@ -1,7 +1,7 @@
 # Simulateur
 
 Joue le rôle du monde physique : l'eau de chaque bassin, ses capteurs et ses actionneurs, exposés
-en Modbus TCP comme du vrai matériel. Il porte aussi l'horloge simulée, et portera l'API
+en Modbus TCP comme du vrai matériel. Il porte aussi l'horloge simulée et l'API
 d'incidents utilisée par la console de démo.
 
 Langage : Python. Voir le [périmètre](../docs/PERIMETRE-POC.md#simulateur), la
@@ -21,7 +21,30 @@ Les bassins de `config/tanks.yaml`, chacun avec un serveur Modbus TCP sur le por
   en °F ;
 - **actionneurs** A01 à A06 : un *coil* chacun ; au démarrage, la pompe et l'aérateur tournent ;
   A05 est une impulsion (une écriture à 1 injecte une dose, puis le *coil* revient à 0) ;
-- **horloge simulée** publiée sur `orca/sim/clock` (*retained*) quand un broker est indiqué.
+- **mesure à la demande** : le *coil* 6 déclenche une mesure de S08 (ammoniaque) ;
+- **horloge simulée** publiée sur `orca/sim/clock` (*retained*) quand un broker est indiqué, et
+  pour chaque bassin sur `orca/sim/clock/{tank}`, que son contrôleur écoute.
+
+## API d'incidents (issue #16)
+
+Sur le port 8100 ([contrat](../docs/contracts/chaos-api.md), OpenAPI sur
+http://localhost:8100/docs) : perturbation d'une grandeur (y compris la température du local),
+défauts de capteurs (dérive, valeur figée, sonde muette, sentinelle), pannes d'actionneurs
+(organe HS, pompe désamorcée), défaut d'horloge d'un bassin, coupure réseau d'un contrôleur
+(`docker network disconnect`, voir [l'ADR](../docs/adr/coupure-reseau-par-le-reseau-docker.md)),
+nourrissage, facteur de temps, et journal horodaté des injections.
+
+```bash
+curl -X POST localhost:8100/tanks/a1/faults -H 'Content-Type: application/json' \
+  -d '{"device": "S03", "type": "mute"}'                         # INC-03
+curl -X DELETE localhost:8100/tanks/a1/faults/S03                # retrait
+curl -X POST localhost:8100/tanks/a1/perturb -H 'Content-Type: application/json' \
+  -d '{"quantity": "room_c", "offset": 8}'                        # INC-08
+curl -X POST localhost:8100/tanks/b1/network -H 'Content-Type: application/json' \
+  -d '{"connected": false}'                                       # INC-07
+curl -X PUT localhost:8100/clock -H 'Content-Type: application/json' -d '{"factor": 60}'
+curl localhost:8100/injections
+```
 
 ## Développement
 
@@ -62,6 +85,8 @@ docker run --rm -v "$PWD/config:/config:ro" -e ORCA_SIM_TANKS_FILE=/config/tanks
 | `--seed` | `ORCA_SIM_SEED` | `orca` | Graine des paramètres des bassins et du bruit |
 | `--mqtt-host` | `ORCA_SIM_MQTT_HOST` | aucun | Broker où publier l'horloge |
 | `--mqtt-port` | `ORCA_SIM_MQTT_PORT` | `1883` | Port du broker |
+| `--api-port` | `ORCA_SIM_API_PORT` | `8100` | Port de l'API d'incidents (0 : pas d'API) |
+| `--site-network` | `ORCA_SIM_SITE_NETWORK` | `orca_net` | Réseau dont la coupure déconnecte un edge |
 | `--log-level` | `ORCA_SIM_LOG_LEVEL` | `INFO` | Niveau de journalisation |
 
 Paramètres de bassin reconnus sous `simulator:` dans `config/tanks.yaml` : `volume_l`,

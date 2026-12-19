@@ -1,7 +1,8 @@
 """Point d'entrée : `python -m orca_simulator` ou `orca-simulator`.
 
 Simule les bassins de `config/tanks.yaml`, un serveur Modbus TCP par bassin sur le port
-`5020 + index`, et publie l'horloge simulée si un broker MQTT est indiqué.
+`5020 + index`, publie l'horloge simulée si un broker MQTT est indiqué, et sert l'API
+d'incidents en HTTP (port 8100 par défaut).
 
 Chaque option peut aussi être fournie par une variable d'environnement `ORCA_SIM_*`.
 """
@@ -17,9 +18,13 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import uvicorn
+
+from .api import ChaosController, create_api
 from .clock import ClockPublisher, SimClock, check_factor
 from .config import ConfigError, load
 from .modbus_map import BASE_PORT
+from .network import SITE_NETWORK, DockerNetwork
 from .server import create_server
 from .simulation import Simulation, build_tank
 
@@ -94,6 +99,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="broker où publier l'horloge (aucune publication si vide)",
     )
     parser.add_argument("--mqtt-port", type=int, default=int(_env("MQTT_PORT", "1883")))
+    parser.add_argument(
+        "--api-port",
+        type=int,
+        default=int(_env("API_PORT", "8100")),
+        help="port HTTP de l'API d'incidents (0 : pas d'API)",
+    )
+    parser.add_argument(
+        "--site-network",
+        default=_env("SITE_NETWORK", SITE_NETWORK),
+        help="réseau Docker dont l'API d'incidents déconnecte un edge (INC-07)",
+    )
     parser.add_argument("--log-level", default=_env("LOG_LEVEL", "INFO"))
     return parser.parse_args(argv)
 
@@ -118,16 +134,34 @@ async def serve(args: argparse.Namespace) -> None:
 
     publisher = None
     if args.mqtt_host:
-        publisher = ClockPublisher(args.mqtt_host, args.mqtt_port, clock)
+        publisher = ClockPublisher(args.mqtt_host, args.mqtt_port, clock, [t.id for t in tanks])
         log.info("horloge publiée sur %s:%d", args.mqtt_host, args.mqtt_port)
     else:
         log.info("pas de broker MQTT : horloge non publiée")
+
+    api = None
+    if args.api_port:
+        chaos = ChaosController(simulation, DockerNetwork(args.site_network), publisher)
+        api = uvicorn.Server(
+            uvicorn.Config(
+                create_api(chaos),
+                host=args.host,
+                port=args.api_port,
+                log_level=args.log_level.lower(),
+                lifespan="off",
+            )
+        )
+        log.info(
+            "API d'incidents sur http://%s:%d (documentation : /docs)", args.host, args.api_port
+        )
 
     try:
         async with asyncio.TaskGroup() as group:
             for server in servers:
                 group.create_task(server.serve_forever())
             group.create_task(simulation.run())
+            if api is not None:
+                group.create_task(api.serve())
     finally:
         if publisher is not None:
             publisher.close()
