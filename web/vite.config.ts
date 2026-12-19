@@ -7,6 +7,8 @@ export default defineConfig(({ mode }) => {
   // (`npm run dev:mock`), le faux fog de `scripts/mock-fog.mjs`.
   const fogUrl =
     process.env.ORCA_FOG_URL ?? (mode === 'mock' ? 'http://localhost:8001' : 'http://localhost:8000')
+  // API d'incidents du simulateur, appelée par la console (docs/contracts/chaos-api.md).
+  const simUrl = process.env.ORCA_SIM_URL ?? 'http://localhost:8100'
 
   return {
     plugins: [react()],
@@ -19,6 +21,11 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           ws: true,
           rewrite: (path) => path.replace(/^\/api/, ''),
+        },
+        '/sim': {
+          target: simUrl,
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/sim/, ''),
         },
       },
     },
