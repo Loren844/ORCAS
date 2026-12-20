@@ -5,6 +5,7 @@
 // serveur renvoie un `snapshot` complet : aucun état n'est à rejouer côté client.
 
 import { useSyncExternalStore } from 'react'
+import type { Alert, Command } from './api.ts'
 import type { TankReport } from './report.ts'
 
 export type PresenceReason = 'online' | 'last_will' | 'timeout'
@@ -34,10 +35,25 @@ export interface ParcState {
   site: string | null
   /** Bassins triés par identifiant ; `null` tant qu'aucun `snapshot` n'est reçu. */
   tanks: TankState[] | null
+  /** Alertes non closes, les plus récentes d'abord. */
+  alerts: Alert[]
+  /** Commandes vues depuis la connexion (publication, réponse, expiration), par identifiant. */
+  commands: Record<string, Command>
 }
 
+export type AlertEvent =
+  | 'opened'
+  | 'escalated'
+  | 'reemitted'
+  | 'updated'
+  | 'acknowledged'
+  | 'resolved'
+  | 'closed'
+
 export type ServerMessage =
-  | { type: 'snapshot'; site: string; tanks: TankState[] }
+  | { type: 'snapshot'; site: string; tanks: TankState[]; alerts?: Alert[] }
+  | { type: 'alert'; event: AlertEvent; alert: Alert }
+  | { type: 'command'; command: Command }
   | { type: 'report'; tank: string; received_at: string; report: TankReport }
   | ({ type: 'presence'; tank: string } & Presence)
 
@@ -49,7 +65,12 @@ export function applyMessage(state: ParcState, message: ServerMessage): ParcStat
         ...state,
         site: message.site,
         tanks: [...message.tanks].sort((a, b) => a.id.localeCompare(b.id)),
+        alerts: sortAlerts(message.alerts ?? []),
       }
+    case 'alert':
+      return { ...state, alerts: applyAlert(state.alerts, message.alert) }
+    case 'command':
+      return { ...state, commands: { ...state.commands, [message.command.id]: message.command } }
     case 'report':
       return updateTank(state, message.tank, (t) => ({
         ...t,
@@ -64,6 +85,16 @@ export function applyMessage(state: ParcState, message: ServerMessage): ParcStat
     default:
       return state
   }
+}
+
+function sortAlerts(alerts: Alert[]): Alert[] {
+  return [...alerts].sort((a, b) => b.opened_at.localeCompare(a.opened_at))
+}
+
+/** Remplace l'alerte de même identifiant ; une alerte close quitte la liste. */
+export function applyAlert(alerts: Alert[], alert: Alert): Alert[] {
+  const others = alerts.filter((a) => a.id !== alert.id)
+  return alert.status === 'CLOSE' ? others : sortAlerts([...others, alert])
 }
 
 function updateTank(state: ParcState, id: string, update: (t: TankState) => TankState): ParcState {
@@ -81,7 +112,13 @@ function wsUrl(): string {
 }
 
 class ParcStore {
-  private state: ParcState = { connection: 'connecting', site: null, tanks: null }
+  private state: ParcState = {
+    connection: 'connecting',
+    site: null,
+    tanks: null,
+    alerts: [],
+    commands: {},
+  }
   private readonly listeners = new Set<() => void>()
   private socket: WebSocket | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
@@ -89,6 +126,11 @@ class ParcStore {
   private attempt = 0
 
   getSnapshot = (): ParcState => this.state
+
+  /** Applique localement une réponse REST (acquittement, commande) sans attendre le WebSocket. */
+  apply = (message: ServerMessage): void => {
+    this.set(applyMessage(this.state, message))
+  }
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)

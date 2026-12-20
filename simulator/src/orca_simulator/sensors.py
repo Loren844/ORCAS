@@ -200,6 +200,17 @@ class SensorBank:
         self.values: dict[str, float] = {}
         self._last_sample_s: dict[str, float] = {}
 
+    def spec(self, sensor_id: str) -> SensorSpec:
+        for spec in self.specs:
+            if spec.id == sensor_id:
+                return spec
+        raise KeyError(sensor_id)
+
+    def trigger(self, sensor_id: str) -> None:
+        """Mesure à la demande : le capteur mesure à la prochaine mise à jour."""
+        self.spec(sensor_id)
+        self._last_sample_s.pop(sensor_id, None)
+
     def update(self, reading: Reading, sim_now_s: float) -> dict[InputRegister, int]:
         """Mesure les capteurs arrivés à échéance ; renvoie la valeur brute de chaque registre."""
         for spec in self.specs:

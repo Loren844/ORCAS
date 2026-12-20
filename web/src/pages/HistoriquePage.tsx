@@ -1,8 +1,10 @@
+import { Empty, PageHeader } from '../components.tsx'
+
 export default function HistoriquePage() {
   return (
     <section>
-      <h1>Historique</h1>
-      <p className="muted">Courbes par bassin et par grandeur : à venir.</p>
+      <PageHeader title="Historique" subtitle="Courbes par bassin et par grandeur." />
+      <Empty>À venir.</Empty>
     </section>
   )
 }

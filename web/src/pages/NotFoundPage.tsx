@@ -1,12 +1,13 @@
 import { Link } from 'react-router-dom'
+import { PageHeader } from '../components.tsx'
 
 export default function NotFoundPage() {
   return (
     <section>
-      <h1>Page introuvable</h1>
-      <p>
-        <Link to="/">Retour au parc</Link>
-      </p>
+      <PageHeader
+        title="Page introuvable"
+        subtitle={<Link to="/">Retour au parc</Link>}
+      />
     </section>
   )
 }

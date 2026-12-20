@@ -19,7 +19,7 @@ Acquisition, prétraitement et qualification (issue #7) :
   du capteur ;
 - **P3, P4** : médian sur 5 points puis moyenne glissante sur 5 points. Une valeur INVALIDE
   n'entre pas dans les filtres ;
-- **P5** : horodatage en temps simulé, d'après la dernière référence `orca/sim/clock` extrapolée
+- **P5** : horodatage en temps simulé, d'après la dernière référence `orca/sim/clock/{tank}` (horloge du bassin) extrapolée
   par une horloge monotone. Avant la première référence, les mesures sont `SUSPECTE` (« horloge
   non synchronisée ») ; un horodatage qui recule est rejeté ;
 - **P6a** : fusion des sondes de température (S01, S02) et d'O₂ (S04, S05) par l'inverse de la

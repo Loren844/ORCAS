@@ -1,10 +1,16 @@
-import { Link, useParams } from 'react-router-dom'
+import type { ReactNode } from 'react'
+import { useParams } from 'react-router-dom'
+import { AlertTable } from '../alerts.tsx'
+import { ActuatorPanel } from '../commands.tsx'
 import {
   AggregateValue,
   ConnectionBanner,
   DegradedBadge,
+  Empty,
+  PageHeader,
   PresenceText,
   QualityBadge,
+  SectionHeader,
   StateBadge,
 } from '../components.tsx'
 import { type TankState, useParc } from '../realtime.ts'
@@ -26,43 +32,59 @@ export default function BassinPage() {
 
   return (
     <section>
-      <p>
-        <Link to="/">← Parc</Link>
-      </p>
-      <ConnectionBanner connection={connection} />
-      {tanks !== null && !tank && (
+      {tank ? (
+        <TankDetail tank={tank} connection={<ConnectionBanner connection={connection} />} />
+      ) : (
         <>
-          <h1>Bassin {tankId}</h1>
-          <p className="banner" role="alert">
-            Ce bassin n’est pas déclaré dans le parc.
-          </p>
+          <PageHeader title={`Bassin ${tankId}`} back={BACK} />
+          <ConnectionBanner connection={connection} />
+          {tanks !== null && (
+            <p className="banner" role="alert">
+              Ce bassin n’est pas déclaré dans le parc.
+            </p>
+          )}
         </>
       )}
-      {tanks === null && <h1>Bassin {tankId}</h1>}
-      {tank && <TankDetail tank={tank} />}
     </section>
   )
 }
 
-function TankDetail({ tank }: { tank: TankState }) {
+const BACK = { to: '/', label: 'Parc' }
+
+function TankDetail({ tank, connection }: { tank: TankState; connection: ReactNode }) {
   const report = tank.report
+  const alerts = useParc().alerts.filter((a) => a.tank === tank.id)
   return (
     <>
-      <header className="tank-header">
-        <h1>{tank.label ?? tank.id}</h1>
-        <StateBadge tank={tank} />
-        {report?.state.degraded && <DegradedBadge />}
-        {report?.state.mode && <span className="badge mode">Mode {report.state.mode}</span>}
-      </header>
-      <p className="muted">
-        {tank.id} · profil {tank.profile} {PROFILES[tank.profile] ?? ''} ·{' '}
-        <PresenceText presence={tank.presence} />
-      </p>
+      <PageHeader
+        back={BACK}
+        title={tank.label ?? tank.id}
+        badges={
+          <>
+            <StateBadge tank={tank} />
+            {report?.state.degraded && <DegradedBadge />}
+            {report?.state.mode && <span className="badge mode">Mode {report.state.mode}</span>}
+          </>
+        }
+        subtitle={
+          <>
+            {tank.id} · profil {tank.profile} {PROFILES[tank.profile] ?? ''} ·{' '}
+            <PresenceText presence={tank.presence} />
+          </>
+        }
+      />
+      {connection}
+      <SectionHeader title="Alertes en cours" />
+      <AlertTable alerts={alerts} showTank={false} empty="Aucune alerte en cours sur ce bassin." />
       {report ? (
         <ReportDetail report={report} receivedAt={tank.received_at} />
       ) : (
-        <p className="measure missing">Aucun rapport reçu pour ce bassin.</p>
+        <>
+          <SectionHeader title="Mesures" />
+          <Empty>Aucun rapport reçu pour ce bassin.</Empty>
+        </>
       )}
+      <ActuatorPanel tank={tank.id} />
     </>
   )
 }
@@ -73,17 +95,20 @@ function ReportDetail({ report, receivedAt }: { report: TankReport; receivedAt: 
 
   return (
     <>
-      <p className="muted">
-        Rapport n° {report.identity.seq ?? '—'} · fenêtre {formatSimTime(report.window.start)} →{' '}
-        {formatSimTime(report.window.end)} · reçu à {formatSimTime(receivedAt)}
-      </p>
+      <SectionHeader
+        title="Mesures"
+        aside={
+          <>
+            Rapport n° {report.identity.seq ?? '—'} · fenêtre {formatSimTime(report.window.start)} →{' '}
+            {formatSimTime(report.window.end)} · reçu à {formatSimTime(receivedAt)}
+          </>
+        }
+      />
       {!report.window.clock_synced && (
         <p className="banner warning" role="status">
           Horloge du contrôleur non synchronisée : horodatages à prendre avec prudence.
         </p>
       )}
-
-      <h2>Mesures</h2>
       <div className="table-wrap">
         <table className="measures">
           <thead>
@@ -105,9 +130,9 @@ function ReportDetail({ report, receivedAt }: { report: TankReport; receivedAt: 
         </table>
       </div>
 
-      <h2>Équipements</h2>
+      <SectionHeader title="Équipements" />
       {faults.length === 0 ? (
-        <p className="muted">Tous les capteurs et actionneurs sont OK.</p>
+        <Empty>Tous les capteurs et actionneurs sont OK.</Empty>
       ) : (
         <ul className="diagnostics">
           {faults.map((d) => (

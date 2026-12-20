@@ -185,6 +185,7 @@ async def test_last_will_puis_retour(live: LivePark) -> None:
     live.handle_presence(topic(kind="presence"), b'{"online": false}')  # retained, rejoué
     live.handle_presence(topic(kind="presence"), b'{"online": true}')
     got = [client.queue.get_nowait() for _ in range(client.queue.qsize())]
+    got = [m for m in got if m["type"] == "presence"]
     assert [(m["online"], m["reason"]) for m in got] == [(False, "last_will"), (True, "online")]
 
 

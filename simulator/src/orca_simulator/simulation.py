@@ -42,6 +42,7 @@ def build_tank(config: TankConfig, seed: str, sim_now_s: float) -> SimulatedTank
         state,
         random.Random(f"{seed}:{config.id}:noise"),
         sim_now_s=sim_now_s,
+        profile=config.profile,
     )
 
 
