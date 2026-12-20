@@ -20,6 +20,7 @@
   --muted: #5b6470;
   --border: #d8dde3;
   --accent: #0b6bcb;
+  --on-accent: #ffffff;
   --fault: #b42318;
   --banner: #fdecea;
 
@@ -52,6 +53,7 @@
     --muted: #9aa4af;
     --border: #2e353d;
     --accent: #5aa7f0;
+    --on-accent: #0b1726;
     --fault: #f97066;
     --banner: #3b1d1b;
 
@@ -86,13 +88,82 @@ body {
 }
 
 h1 {
-  margin: 0 0 8px;
+  margin: 0;
   font-size: 1.6rem;
+  line-height: 1.25;
 }
 
 h2 {
-  margin: 24px 0 8px;
+  margin: 0;
   font-size: 1.15rem;
+}
+
+/* Structure commune des pages : en-tête, sections, état vide. */
+
+.page-header {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 16px;
+  margin-bottom: 20px;
+}
+
+.breadcrumb {
+  grid-column: 1 / -1;
+  font-size: 0.85rem;
+  text-decoration: none;
+}
+
+.breadcrumb:hover {
+  text-decoration: underline;
+}
+
+.page-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.page-aside {
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.page-subtitle {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+}
+
+.section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin: 28px 0 10px;
+}
+
+.section-intro {
+  margin: -4px 0 12px;
+  color: var(--muted);
+}
+
+.section-aside {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.empty {
+  margin: 0;
+  padding: 16px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  text-align: center;
 }
 
 a {
@@ -128,8 +199,13 @@ a {
   font-weight: 600;
 }
 
-.connection {
+.topbar .operator {
   margin-left: auto;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.connection {
   font-size: 0.85rem;
   color: var(--muted);
 }
@@ -163,6 +239,7 @@ main {
 }
 
 .banner {
+  margin: 0 0 16px;
   padding: 8px 12px;
   border-radius: 8px;
   background: var(--banner);
@@ -290,6 +367,7 @@ main {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
   gap: 16px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -372,17 +450,6 @@ main {
 
 /* Vue bassin. */
 
-.tank-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-
-.tank-header h1 {
-  margin: 0;
-}
-
 .table-wrap {
   overflow-x: auto;
   border: 1px solid var(--border);
@@ -437,17 +504,34 @@ main {
 
 .diagnostics {
   display: grid;
-  gap: 6px;
+  gap: 0;
+  margin: 0;
   padding: 0;
   list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.diagnostics li {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.diagnostics li:last-child {
+  border-bottom: none;
 }
 
 /* Formulaires et boutons. */
 
 button,
 .button {
-  display: inline-block;
-  padding: 4px 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 3px 12px;
+  white-space: nowrap;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface);
@@ -479,7 +563,8 @@ button.secondary {
 
 input,
 select {
-  padding: 3px 6px;
+  min-height: 30px;
+  padding: 3px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface);
@@ -496,19 +581,6 @@ select {
   color: var(--nominal);
 }
 
-.page-header,
-.section-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.operator {
-  font-size: 0.9rem;
-  color: var(--muted);
-}
 
 .filters,
 .console-bar {
@@ -516,7 +588,22 @@ select {
   flex-wrap: wrap;
   align-items: center;
   gap: 16px;
-  margin: 12px 0;
+  margin: 0 0 16px;
+}
+
+/* Champ de formulaire : libellé au-dessus du contrôle (panneaux de la console). */
+.field {
+  display: grid;
+  gap: 4px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.field input,
+.field select {
+  color: var(--text);
+  justify-self: start;
+  max-width: 100%;
 }
 
 .segmented {
@@ -538,7 +625,7 @@ select {
 .segmented button[aria-pressed='true'] {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 /* Alertes. */
@@ -630,6 +717,7 @@ form.inline {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   gap: 8px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -652,9 +740,8 @@ form.inline {
 
 .console-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
   gap: 16px;
-  margin-top: 16px;
 }
 
 .panel {
@@ -668,8 +755,17 @@ form.inline {
 }
 
 .panel h3 {
-  margin: 0;
+  margin: 0 0 4px;
   font-size: 1rem;
+}
+
+.panel > button,
+.panel > .segmented {
+  align-self: flex-start;
+}
+
+.panel > p {
+  margin: 0;
 }
 
 .fault-list {

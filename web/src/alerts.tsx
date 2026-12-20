@@ -10,6 +10,7 @@ import {
   type Severity,
   setOperator,
 } from './api.ts'
+import { Empty } from './components.tsx'
 import { causeLabel, SEVERITY_LABELS } from './labels.ts'
 import { parcStore } from './realtime.ts'
 import { formatSimTime } from './report.ts'
@@ -30,7 +31,10 @@ export function AlertStatusBadge({ alert }: { alert: Alert }) {
   return <span className="badge alert-open">Ouverte</span>
 }
 
-/** Nom de l'opérateur, demandé une fois et mémorisé dans le navigateur. */
+/**
+ * Nom de l'opérateur, dans la barre du haut : saisi une fois, mémorisé dans le navigateur, et
+ * repris par les acquittements et les commandes.
+ */
 export function OperatorField() {
   const [name, setName] = useState(getOperator)
   return (
@@ -39,6 +43,7 @@ export function OperatorField() {
       <input
         value={name}
         placeholder="votre nom"
+        size={12}
         onChange={(e) => {
           setName(e.target.value)
           setOperator(e.target.value.trim())
@@ -60,7 +65,7 @@ export function AckButton({ alert }: { alert: Alert }) {
         onClick={async () => {
           const by = getOperator()
           if (!by) {
-            setError('Indiquez votre nom d’opérateur en haut de page.')
+            setError('Indiquez votre nom d’opérateur dans la barre du haut.')
             return
           }
           setBusy(true)
@@ -90,12 +95,14 @@ export function AlertTable({
   alerts,
   showTank = true,
   tankLabel = (id: string) => id,
+  empty = 'Aucune alerte.',
 }: {
   alerts: Alert[]
   showTank?: boolean
   tankLabel?: (id: string) => string
+  empty?: string
 }) {
-  if (alerts.length === 0) return <p className="muted">Aucune alerte.</p>
+  if (alerts.length === 0) return <Empty>{empty}</Empty>
   return (
     <div className="table-wrap">
       <table className="measures alerts">

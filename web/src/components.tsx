@@ -1,6 +1,8 @@
-// Éléments d'affichage partagés par les vues parc et bassin : badges d'état, de présence et de
-// qualité, valeur d'une grandeur. Les couleurs viennent de la charte (index.css).
+// Éléments d'affichage partagés par les pages : en-tête de page, état vide, badges d'état, de
+// présence et de qualité, valeur d'une grandeur. Les couleurs viennent de la charte (index.css).
 
+import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import type { Presence, TankState } from './realtime.ts'
 import {
   type Aggregate,
@@ -84,4 +86,53 @@ export function ConnectionBanner({ connection }: { connection: 'connecting' | 'o
         : 'Connexion au serveur de parc…'}
     </p>
   )
+}
+
+/**
+ * En-tête commun à toutes les pages : lien de retour éventuel, titre et ses badges, ligne de
+ * contexte en dessous, et à droite une information ou une action propre à la page.
+ */
+export function PageHeader({
+  title,
+  badges,
+  subtitle,
+  aside,
+  back,
+}: {
+  title: ReactNode
+  badges?: ReactNode
+  subtitle?: ReactNode
+  aside?: ReactNode
+  back?: { to: string; label: string }
+}) {
+  return (
+    <header className="page-header">
+      {back && (
+        <Link className="breadcrumb" to={back.to}>
+          ← {back.label}
+        </Link>
+      )}
+      <div className="page-title">
+        <h1>{title}</h1>
+        {badges}
+      </div>
+      {aside && <div className="page-aside">{aside}</div>}
+      {subtitle && <p className="page-subtitle">{subtitle}</p>}
+    </header>
+  )
+}
+
+/** Titre de section, avec à droite une précision (fenêtre du rapport, nombre d'éléments…). */
+export function SectionHeader({ title, aside }: { title: ReactNode; aside?: ReactNode }) {
+  return (
+    <header className="section-header">
+      <h2>{title}</h2>
+      {aside && <span className="section-aside">{aside}</span>}
+    </header>
+  )
+}
+
+/** Liste ou tableau vide : même encadré partout. */
+export function Empty({ children }: { children: ReactNode }) {
+  return <p className="empty">{children}</p>
 }

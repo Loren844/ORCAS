@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { type Alert, ApiError, listAlerts, type Severity } from '../api.ts'
-import { AlertTable, OperatorField } from '../alerts.tsx'
+import { AlertTable } from '../alerts.tsx'
 import { SEVERITY_LABELS, SEVERITY_ORDER } from '../labels.ts'
-import { ConnectionBanner } from '../components.tsx'
+import { ConnectionBanner, PageHeader } from '../components.tsx'
 import { useParc } from '../realtime.ts'
 
 type View = 'actives' | 'closes'
@@ -37,15 +37,16 @@ export default function AlertesPage() {
 
   return (
     <section>
-      <header className="page-header">
-        <h1>Alertes</h1>
-        <OperatorField />
-      </header>
+      <PageHeader
+        title="Alertes"
+        subtitle={
+          <>
+            {alerts.length} alerte{alerts.length > 1 ? 's' : ''} en cours, dont {toAck} à acquitter ·{' '}
+            {counts.map(([s, n]) => `${n} ${SEVERITY_LABELS[s].toLowerCase()}`).join(' · ')}
+          </>
+        }
+      />
       <ConnectionBanner connection={connection} />
-      <p className="muted">
-        {alerts.length} alerte{alerts.length > 1 ? 's' : ''} en cours, dont {toAck} à acquitter ·{' '}
-        {counts.map(([s, n]) => `${n} ${SEVERITY_LABELS[s].toLowerCase()}`).join(' · ')}
-      </p>
 
       <div className="filters">
         <div className="segmented" role="group" aria-label="Alertes affichées">
@@ -96,7 +97,11 @@ export default function AlertesPage() {
       {view === 'closes' && closed === null && !error ? (
         <p className="muted">Chargement…</p>
       ) : (
-        <AlertTable alerts={shown} tankLabel={label} />
+        <AlertTable
+          alerts={shown}
+          tankLabel={label}
+          empty={view === 'actives' ? 'Aucune alerte en cours.' : 'Aucune alerte close.'}
+        />
       )}
     </section>
   )

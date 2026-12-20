@@ -2,7 +2,6 @@
 // de la réponse du contrôleur, poussée par le WebSocket (docs/contracts/fog-api.md#commandes).
 
 import { useEffect, useMemo, useState } from 'react'
-import { OperatorField } from './alerts.tsx'
 import {
   ApiError,
   type Command,
@@ -12,6 +11,7 @@ import {
   listCommands,
   sendCommand,
 } from './api.ts'
+import { Empty, SectionHeader } from './components.tsx'
 import { ACTUATOR_LABELS, COMMAND_STATUS_LABELS, formatValue } from './labels.ts'
 import { parcStore, useParc } from './realtime.ts'
 import { formatSimTime } from './report.ts'
@@ -80,7 +80,7 @@ function ActuatorRow({ tank, actuator, last }: { tank: string; actuator: string;
   async function send(mode: 'AUTO' | 'MANUEL', commandValue: CommandValue) {
     const requested_by = getOperator()
     if (!requested_by) {
-      setError('Indiquez votre nom d’opérateur.')
+      setError('Indiquez votre nom d’opérateur dans la barre du haut.')
       return
     }
     const request: CommandRequest = { actuator, mode, value: commandValue, requested_by }
@@ -175,11 +175,8 @@ export function ActuatorPanel({ tank }: { tank: string }) {
 
   return (
     <>
-      <header className="section-header">
-        <h2>Actionneurs</h2>
-        <OperatorField />
-      </header>
-      <p className="muted">
+      <SectionHeader title="Actionneurs" />
+      <p className="section-intro">
         Une commande passe l’actionneur en mode manuel ; « Auto » le rend à la régulation. Le
         contrôleur applique ses garde-fous : une consigne trop brutale est écrêtée ou refusée, avec
         son motif.
@@ -201,14 +198,17 @@ export function ActuatorPanel({ tank }: { tank: string }) {
         </table>
       </div>
 
-      <h2>Journal des commandes</h2>
+      <SectionHeader
+        title="Journal des commandes"
+        aside={commands.length > 0 && `${commands.length} commande${commands.length > 1 ? 's' : ''}`}
+      />
       {error && (
         <p className="banner" role="alert">
           Journal indisponible : {error}
         </p>
       )}
       {commands.length === 0 ? (
-        <p className="muted">Aucune commande pour ce bassin.</p>
+        <Empty>Aucune commande pour ce bassin.</Empty>
       ) : (
         <div className="table-wrap">
           <table className="measures">

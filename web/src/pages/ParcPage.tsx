@@ -3,6 +3,8 @@ import {
   AggregateValue,
   ConnectionBanner,
   DegradedBadge,
+  Empty,
+  PageHeader,
   PresenceText,
   QualityBadge,
   StateBadge,
@@ -11,14 +13,18 @@ import { type TankState, useParc } from '../realtime.ts'
 import { formatSimTime, KEY_QUANTITIES, PROFILES, quantityInfo } from '../report.ts'
 
 export default function ParcPage() {
-  const { connection, tanks } = useParc()
+  const { connection, tanks, alerts } = useParc()
+  const online = tanks?.filter((t) => t.presence?.online).length ?? 0
+  const subtitle =
+    tanks &&
+    `${tanks.length} bassin${tanks.length > 1 ? 's' : ''} · ${online} en ligne · ${alerts.length} alerte${alerts.length > 1 ? 's' : ''} en cours`
 
   return (
     <section>
-      <h1>Parc</h1>
+      <PageHeader title="Parc" subtitle={subtitle} />
       <ConnectionBanner connection={connection} />
       {tanks === null && connection === 'open' && <p className="muted">Chargement…</p>}
-      {tanks?.length === 0 && <p className="muted">Aucun bassin déclaré.</p>}
+      {tanks?.length === 0 && <Empty>Aucun bassin déclaré.</Empty>}
       <ul className="grid">
         {tanks?.map((tank) => (
           <li key={tank.id}>

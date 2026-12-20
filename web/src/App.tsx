@@ -1,4 +1,5 @@
-import { NavLink, Route, Routes } from 'react-router-dom'
+import { NavLink, Route, Routes, useMatch } from 'react-router-dom'
+import { OperatorField } from './alerts.tsx'
 import AlertesPage from './pages/AlertesPage.tsx'
 import BassinPage from './pages/BassinPage.tsx'
 import ConsolePage from './pages/ConsolePage.tsx'
@@ -18,13 +19,15 @@ export default function App() {
   const { connection, site, alerts } = useParc()
   const toAck = alerts.filter((a) => a.status === 'OUVERTE')
   const critical = toAck.some((a) => a.severity === 'critique')
+  // La vue d'un bassin fait partie du parc : l'onglet reste allumé.
+  const inTank = useMatch('/bassins/:tankId') !== null
   return (
     <>
       <header className="topbar">
         <span className="brand">ORCA</span>
         {site && <span className="muted">{site}</span>}
         <nav>
-          <NavLink to="/" end>
+          <NavLink to="/" end className={({ isActive }) => (isActive || inTank ? 'active' : '')}>
             Parc
           </NavLink>
           <NavLink to="/alertes">
@@ -41,6 +44,7 @@ export default function App() {
           <NavLink to="/historique">Historique</NavLink>
           <NavLink to="/console">Console d’incidents</NavLink>
         </nav>
+        <OperatorField />
         <span className={`connection connection-${connection}`}>
           {CONNECTION_LABELS[connection]}
         </span>

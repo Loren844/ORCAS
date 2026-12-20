@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom'
 import { ACTUATOR_LABELS } from '../labels.ts'
 import { ApiError, type Injection, sim, type SimClock, type SimTank } from '../api.ts'
 import { formatNumber, formatSimTime, quantityInfo } from '../report.ts'
+import { Empty, PageHeader, SectionHeader } from '../components.tsx'
 
 const REFRESH_MS = 2000
 const FACTORS = [1, 10, 60, 120, 600]
@@ -145,14 +146,11 @@ export default function ConsolePage() {
 
   return (
     <section className="console">
-      <header className="page-header">
-        <h1>Console d’incidents</h1>
-        {clock && (
-          <span className="muted">
-            Temps simulé {formatSimTime(clock.sim_now)} · ×{clock.factor}
-          </span>
-        )}
-      </header>
+      <PageHeader
+        title="Console d’incidents"
+        subtitle="Perturbations, défauts et coupures injectés dans le simulateur. Le reste de l’interface en voit les effets comme un opérateur."
+        aside={clock && `Temps simulé ${formatSimTime(clock.sim_now)} · ×${clock.factor}`}
+      />
       {error && (
         <p className="banner" role="alert">
           {error === 'Serveur injoignable'
@@ -188,7 +186,7 @@ export default function ConsolePage() {
 
       {tank && (
         <>
-          <h2>Incidents de la démo · bassin {tank.id}</h2>
+          <SectionHeader title="Incidents de la démo" aside={`bassin ${tank.id}`} />
           <ul className="scenarios">
             {SCENARIOS.map((s) => {
               const active = s.active(tank)
@@ -237,11 +235,15 @@ export default function ConsolePage() {
             </li>
           </ul>
 
+          <SectionHeader title="État et injections libres" aside={`bassin ${tank.id}`} />
           <TankPanel tank={tank} run={run} />
         </>
       )}
 
-      <h2>Journal des injections</h2>
+      <SectionHeader
+        title="Journal des injections"
+        aside={journal.length > 0 && `${journal.length} injection${journal.length > 1 ? 's' : ''}`}
+      />
       <InjectionJournal journal={journal} now={now} />
     </section>
   )
@@ -288,7 +290,7 @@ function TankPanel({ tank, run }: { tank: SimTank; run: (a: Action) => Promise<v
       <div className="panel">
         <h3>Défauts en cours</h3>
         {faults.length === 0 ? (
-          <p className="muted">Aucun.</p>
+          <p className="muted">Aucun défaut en cours.</p>
         ) : (
           <ul className="fault-list">
             {faults.map(([device, f]) => (
@@ -339,8 +341,8 @@ function PerturbForm({ tank, run }: { tank: SimTank; run: (a: Action) => Promise
       }}
     >
       <h3>Perturbation libre</h3>
-      <label>
-        Grandeur{' '}
+      <label className="field">
+        Grandeur
         <select value={quantity} onChange={(e) => setQuantity(e.target.value)}>
           {Object.entries(PERTURBABLE).map(([q, i]) => (
             <option key={q} value={q}>
@@ -357,8 +359,8 @@ function PerturbForm({ tank, run }: { tank: SimTank; run: (a: Action) => Promise
           Fixer à
         </button>
       </div>
-      <label>
-        Valeur{' '}
+      <label className="field">
+        Valeur
         <input
           inputMode="decimal"
           size={6}
@@ -394,8 +396,8 @@ function FaultForm({ tank, run }: { tank: SimTank; run: (a: Action) => Promise<v
       }}
     >
       <h3>Défaut d’équipement</h3>
-      <label>
-        Équipement{' '}
+      <label className="field">
+        Équipement
         <select value={device} onChange={(e) => setDevice(e.target.value)}>
           <optgroup label="Capteurs">
             {Object.entries(SENSORS).map(([s, l]) => (
@@ -414,8 +416,8 @@ function FaultForm({ tank, run }: { tank: SimTank; run: (a: Action) => Promise<v
           <option value="clock">Horloge du bassin</option>
         </select>
       </label>
-      <label>
-        Défaut{' '}
+      <label className="field">
+        Défaut
         <select value={current} onChange={(e) => setType(e.target.value)}>
           {Object.entries(types)
             .filter(([t]) => t !== 'unprimed' || device === 'A04')
@@ -427,8 +429,8 @@ function FaultForm({ tank, run }: { tank: SimTank; run: (a: Action) => Promise<v
         </select>
       </label>
       {needsAmount && (
-        <label>
-          {current === 'drift' ? 'Dérive par heure' : 'Décalage (s simulées)'}{' '}
+        <label className="field">
+          {current === 'drift' ? 'Dérive par heure' : 'Décalage (s simulées)'}
           <input
             inputMode="decimal"
             size={6}
@@ -482,7 +484,7 @@ function elapsed(fromIso: string, now: number): string {
 }
 
 function InjectionJournal({ journal, now }: { journal: Injection[]; now: number }) {
-  if (journal.length === 0) return <p className="muted">Aucune injection.</p>
+  if (journal.length === 0) return <Empty>Aucune injection depuis le démarrage du simulateur.</Empty>
   return (
     <div className="table-wrap">
       <table className="measures">

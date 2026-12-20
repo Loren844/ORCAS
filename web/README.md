@@ -18,7 +18,7 @@ Routes : `/` (parc), `/bassins/:tankId` (bassin), `/alertes`, `/historique`, `/c
   absente ou `INVALIDE` reste affichée comme « Valeur manquante », avec son motif (EX-D08).
 
 - **Alertes** (issue #17) : alertes en cours (temps réel) ou closes (historique), filtres par
-  criticité et par bassin, acquittement au nom de l'opérateur (mémorisé dans le navigateur) ;
+  criticité et par bassin, acquittement au nom de l'opérateur ;
   le menu affiche le nombre d'alertes à acquitter, en rouge s'il y a une critique.
 - **Bassin, actionneurs** (issue #17) : alertes du bassin ; pour chaque actionneur, marche /
   arrêt (ou consigne pour le chauffage, dose pour l'injecteur), retour en automatique, et le
@@ -35,6 +35,11 @@ Les pages parc, bassin et alertes sont mises à jour en temps réel par le WebSo
 ([contrat](../docs/contracts/fog-api.md#websocket-ws)), via `src/realtime.ts` : une seule connexion
 pour toute l'application, reconnectée automatiquement ; l'indicateur en haut à droite en donne
 l'état.
+
+Toutes les pages partagent la même structure (`src/components.tsx`) : un en-tête `PageHeader`
+(titre, badges, ligne de contexte, information à droite), des sections `SectionHeader` et un
+encadré `Empty` pour les listes vides. Le nom de l'opérateur se saisit une fois dans la barre du
+haut ; il est mémorisé dans le navigateur et repris par les acquittements et les commandes.
 
 ## Lancement
 
